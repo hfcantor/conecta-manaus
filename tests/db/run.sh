@@ -19,3 +19,5 @@ echo "== rodando testes de indicações =="
 run referral_tests.sql
 echo "== rodando testes de interação =="
 run interact_tests.sql
+echo "== rodando testes de enquetes =="
+run polls_tests.sql

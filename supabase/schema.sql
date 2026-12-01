@@ -3199,7 +3199,8 @@ begin
     'post_likes','post_comments','follows','conversations','messages','notifications','web_push_subscriptions','vip_plans','vip_payments',
     'terms_acceptance','banned_users','user_blocks','content_reports','audit_log','security_events',
     'referral_codes','referrals','referral_rewards',
-    'requests','request_replies','statuses','mural_posts','mural_likes','mural_comments'] loop
+    'requests','request_replies','statuses','mural_posts','mural_likes','mural_comments',
+    'polls','poll_options','poll_votes'] loop
     execute format('select coalesce(jsonb_agg(to_jsonb(x)), ''[]''::jsonb) from public.%I x', t) into part;
     r := r || jsonb_build_object(t, part);
   end loop;
@@ -3212,3 +3213,128 @@ do $$ begin
     execute 'grant execute on function public.backup_snapshot() to service_role';
   end if;
 end $$;
+
+-- =====================================================================
+-- 21) ENQUETES: o administrador pergunta, a comunidade vota
+-- =====================================================================
+create table if not exists public.polls (
+  id         uuid primary key default gen_random_uuid(),
+  question   text not null check (char_length(trim(question)) between 5 and 140),
+  community  text check (community is null or community = any(public.community_list())),   -- null = todas
+  created_by uuid default auth.uid() references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  closes_at  timestamptz,
+  closed     boolean not null default false
+);
+create index if not exists polls_created_idx on public.polls (created_at desc);
+
+create table if not exists public.poll_options (
+  id       uuid primary key default gen_random_uuid(),
+  poll_id  uuid not null references public.polls(id) on delete cascade,
+  label    text not null check (char_length(trim(label)) between 1 and 60),
+  position smallint not null default 0
+);
+create index if not exists poll_options_poll_idx on public.poll_options (poll_id, position);
+
+create table if not exists public.poll_votes (
+  poll_id    uuid not null references public.polls(id) on delete cascade,
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  option_id  uuid not null references public.poll_options(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (poll_id, user_id)
+);
+create index if not exists poll_votes_option_idx on public.poll_votes (option_id);
+
+-- só o administrador mexe na pergunta; depois de criada, só dá para encerrar/reabrir e mudar o prazo
+create or replace function public.polls_guard()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'UPDATE' then
+    new.question := old.question; new.community := old.community; new.created_by := old.created_by; new.created_at := old.created_at;
+  else
+    new.question := trim(new.question); new.created_at := now(); new.created_by := coalesce(auth.uid(), new.created_by);
+  end if;
+  return new;
+end $$;
+drop trigger if exists polls_guard_trg on public.polls;
+create trigger polls_guard_trg before insert or update on public.polls for each row execute function public.polls_guard();
+
+-- voto: uma vez só, enquete aberta, opção da própria enquete
+create or replace function public.poll_votes_guard()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); p record;
+begin
+  if v_uid is not null then
+    new.user_id := v_uid; new.created_at := now();
+    if not public.has_name(v_uid) then raise exception 'Informe seu nome antes de votar.' using errcode = 'P0001'; end if;
+    perform public.assert_can_interact(v_uid);
+  end if;
+  select * into p from public.polls where id = new.poll_id;
+  if not found or p.closed or (p.closes_at is not null and p.closes_at <= now()) then
+    raise exception 'Esta enquete já foi encerrada.' using errcode = 'P0001';
+  end if;
+  if not exists (select 1 from public.poll_options o where o.id = new.option_id and o.poll_id = new.poll_id) then
+    raise exception 'Opção inválida.' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+drop trigger if exists poll_votes_guard_trg on public.poll_votes;
+create trigger poll_votes_guard_trg before insert on public.poll_votes for each row execute function public.poll_votes_guard();
+
+-- cria enquete + opções de uma vez (e, se quiser, avisa todo mundo)
+create or replace function public.admin_create_poll(p_question text, p_options text[], p_community text default null, p_days int default null, p_notify boolean default false)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_id uuid; v_opts text[]; i int;
+begin
+  if not public.admin_guard('admin_create_poll') then return null; end if;
+  select array_agg(left(trim(o), 60)) into v_opts from unnest(coalesce(p_options, '{}')) o where char_length(trim(o)) > 0;
+  if coalesce(array_length(v_opts, 1), 0) < 2 or array_length(v_opts, 1) > 6 then
+    raise exception 'Coloque de 2 a 6 opções.' using errcode = 'P0001';
+  end if;
+  if p_days is not null and (p_days < 1 or p_days > 90) then raise exception 'Prazo inválido.' using errcode = 'P0001'; end if;
+  insert into public.polls (question, community, closes_at)
+    values (p_question, nullif(p_community, ''), case when p_days is null then null else now() + make_interval(days => p_days) end)
+    returning id into v_id;
+  for i in 1 .. array_length(v_opts, 1) loop
+    insert into public.poll_options (poll_id, label, position) values (v_id, v_opts[i], i);
+  end loop;
+  if p_notify then perform public.admin_broadcast('Nova enquete: sua opinião conta!', left(trim(p_question), 300), '#/enquetes', 'todos'); end if;
+  return v_id;
+end $$;
+
+-- view pública: resultados sempre visíveis; my_option mostra o voto de quem está logado
+create or replace view public.polls_public as
+select p.id, p.question, p.community, p.created_at, p.closes_at,
+       (not p.closed and (p.closes_at is null or p.closes_at > now())) as is_open,
+       (select count(*)::int from public.poll_votes v where v.poll_id = p.id) as total_votes,
+       (select v.option_id from public.poll_votes v where v.poll_id = p.id and v.user_id = auth.uid()) as my_option,
+       (select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'label', o.label,
+                 'votes', (select count(*)::int from public.poll_votes v where v.option_id = o.id)) order by o.position), '[]'::jsonb)
+          from public.poll_options o where o.poll_id = p.id) as options
+from public.polls p;
+
+alter table public.polls        enable row level security;
+alter table public.poll_options enable row level security;
+alter table public.poll_votes   enable row level security;
+revoke all on public.polls, public.poll_options, public.poll_votes, public.polls_public from anon, authenticated;
+grant select on public.polls_public to anon, authenticated;
+grant select, update, delete on public.polls to authenticated;
+grant select on public.poll_options to authenticated;
+grant select, insert on public.poll_votes to authenticated;
+
+drop policy if exists polls_admin_select on public.polls;
+drop policy if exists polls_admin_update on public.polls;
+drop policy if exists polls_admin_delete on public.polls;
+create policy polls_admin_select on public.polls for select to authenticated using (public.is_admin());
+create policy polls_admin_update on public.polls for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy polls_admin_delete on public.polls for delete to authenticated using (public.is_admin());
+drop policy if exists poll_options_admin_select on public.poll_options;
+create policy poll_options_admin_select on public.poll_options for select to authenticated using (public.is_admin());
+drop policy if exists poll_votes_select on public.poll_votes;
+drop policy if exists poll_votes_insert on public.poll_votes;
+create policy poll_votes_select on public.poll_votes for select to authenticated using (user_id = (select auth.uid()));
+create policy poll_votes_insert on public.poll_votes for insert to authenticated with check (user_id = (select auth.uid()));
+
+revoke all on function public.polls_guard(), public.poll_votes_guard() from public, anon, authenticated;
+revoke all on function public.admin_create_poll(text, text[], text, int, boolean) from public, anon;
+grant execute on function public.admin_create_poll(text, text[], text, int, boolean) to authenticated;

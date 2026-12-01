@@ -6,13 +6,15 @@ import * as api from '../api.js';
 import { renderAuthCard } from './auth.js';
 import { renderWorkerForm } from './register.js';
 import { statusPill } from '../components.js';
-import { friendlyError, formatWhatsapp, slugify, timeAgo, servesLabel } from '../utils.js';
+import { pollCard } from '../polls.js';
+import { friendlyError, formatWhatsapp, slugify, timeAgo, servesLabel, COMMUNITIES } from '../utils.js';
 
 export const TABS = [
   ['resumo', 'Resumo', 'chart-column'],
   ['profissionais', 'Aprovar', 'users-round'],
   ['denuncias', 'Denúncias', 'flag'],
   ['vip', 'VIP', 'crown'],
+  ['enquetes', 'Enquetes', 'chart-column'],
   ['avisos', 'Avisos', 'megaphone'],
   ['seguranca', 'Segurança', 'shield-check'],
   ['categorias', 'Categorias', 'layers'],
@@ -65,6 +67,7 @@ export async function adminView({ el, ctx, params, isCurrent }) {
     if (tab === 'denuncias') await tabReports(body, ctx, guard);
     if (tab === 'categorias') await tabCategories(body, ctx, guard);
     if (tab === 'vip') await tabVip(body, ctx, guard);
+    if (tab === 'enquetes') await tabPolls(body, ctx, guard);
     if (tab === 'avisos') await tabBroadcast(body, ctx, guard);
     if (tab === 'seguranca') await tabSecurity(body, ctx, guard);
   } catch (e) {
@@ -499,6 +502,83 @@ async function tabVip(body, ctx, { isCurrent }) {
       catch (er) { toast(friendlyError(er), 'error'); }
     });
   }));
+}
+
+// ---------------------------------------------------------------------
+// Enquetes: perguntar para a comunidade e ver o resultado
+// ---------------------------------------------------------------------
+async function tabPolls(body, ctx, { isCurrent }) {
+  mount(body, html`<form class="card block" data-pf novalidate style="margin-top:0">
+    <h2>${icon('chart-column', { size: 22 })} Nova enquete</h2>
+    <p class="muted small" style="margin-top:0">Pergunte à comunidade o que ela quer. Cada pessoa vota uma vez e o resultado aparece para todos.</p>
+    <label class="field"><span class="label">Pergunta</span><input class="input" name="q" maxlength="140" placeholder="Ex.: Qual serviço está faltando na região?"></label>
+    <div class="field"><span class="label">Opções (de 2 a 6)</span>
+      <div class="stack" data-opts style="gap:8px"></div>
+      <button class="btn btn-ghost btn-sm" type="button" data-add style="margin-top:8px">${icon('plus', { size: 18 })} Adicionar opção</button></div>
+    <label class="field"><span class="label">Para quem aparece</span>
+      <select class="input" name="com"><option value="">Todas as comunidades</option>${COMMUNITIES.map((c) => html`<option>${c}</option>`)}</select></label>
+    <label class="field"><span class="label">Prazo</span>
+      <select class="input" name="days"><option value="">Sem prazo (eu encerro)</option><option value="1">1 dia</option><option value="3">3 dias</option><option value="7" selected>7 dias</option><option value="30">30 dias</option></select></label>
+    <label class="check-row"><input type="checkbox" name="notify"> <span>Avisar todo mundo no sininho</span></label>
+    <button class="btn btn-primary btn-block" type="submit">${icon('send', { size: 20 })} Publicar enquete</button>
+  </form>
+  <h2 class="section-title" style="margin:20px 0 8px">Suas enquetes</h2>
+  <div data-pl>${skeletonCards(2)}</div>`);
+
+  const optsBox = $('[data-opts]', body), addBtn = $('[data-add]', body);
+  const addOpt = (v = '') => {
+    if ($$('[data-o]', optsBox).length >= 6) return;
+    const d = document.createElement('div');
+    d.innerHTML = '<input class="input" data-o maxlength="60" placeholder="Opção">';
+    const input = d.firstChild; input.value = v; optsBox.appendChild(input);
+    addBtn.hidden = $$('[data-o]', optsBox).length >= 6;
+  };
+  addOpt(); addOpt();
+  addBtn.addEventListener('click', () => { addOpt(); $$('[data-o]', optsBox).at(-1).focus(); });
+
+  const list = $('[data-pl]', body);
+  const load = async () => {
+    const polls = await api.listPolls({ limit: 50 });
+    if (!isCurrent()) return;
+    mount(list, polls.length ? html`<div class="stack">${polls.map((p) => html`<div>
+      ${pollCard(p, { admin: true })}
+      <div class="row" style="gap:8px;margin-top:8px">
+        <button class="btn btn-outline btn-sm" type="button" data-toggle="${p.id}" data-closed="${String(!p.is_open)}">${p.is_open ? 'Encerrar' : 'Reabrir'}</button>
+        <button class="btn btn-danger btn-sm" type="button" data-del="${p.id}">${icon('trash-2', { size: 16 })} Apagar</button></div></div>`)}</div>`
+      : emptyState({ iconName: 'chart-column', title: 'Nenhuma enquete ainda', text: 'Publique a primeira no formulário acima.' }));
+    $$('[data-toggle]', list).forEach((b) => b.addEventListener('click', async () => {
+      await withBusy(b, async () => {
+        try { await api.adminSetPollClosed(b.dataset.toggle, b.dataset.closed !== 'true'); toast(b.dataset.closed === 'true' ? 'Enquete reaberta.' : 'Enquete encerrada.', 'success'); await load(); }
+        catch (e) { toast(friendlyError(e), 'error'); }
+      }, '…');
+    }));
+    $$('[data-del]', list).forEach((b) => b.addEventListener('click', async () => {
+      if (!(await confirmDialog({ title: 'Apagar enquete?', message: 'Os votos também serão apagados. Não dá para desfazer.', confirmText: 'Apagar', danger: true }))) return;
+      await withBusy(b, async () => {
+        try { await api.adminDeletePoll(b.dataset.del); toast('Enquete apagada.', 'success'); await load(); }
+        catch (e) { toast(friendlyError(e), 'error'); }
+      }, '…');
+    }));
+  };
+  load().catch((e) => { if (isCurrent()) mount(list, errorState(friendlyError(e))); });
+
+  const f = $('[data-pf]', body);
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const question = f.q.value.trim();
+    const options = $$('[data-o]', f).map((i) => i.value.trim()).filter(Boolean);
+    if (question.length < 5) { toast('Escreva a pergunta (mínimo 5 letras).', 'error'); f.q.focus(); return; }
+    if (options.length < 2) { toast('Coloque pelo menos 2 opções.', 'error'); return; }
+    if (f.notify.checked && !(await confirmDialog({ title: 'Avisar todo mundo?', message: 'A enquete vai chegar no sininho de todos os usuários. Não dá para desfazer o aviso.', confirmText: 'Publicar e avisar' }))) return;
+    await withBusy($('button[type=submit]', f), async () => {
+      try {
+        await api.adminCreatePoll({ question, options, community: f.com.value, days: f.days.value ? Number(f.days.value) : null, notify: f.notify.checked });
+        toast('Enquete publicada!', 'success');
+        f.reset(); optsBox.innerHTML = ''; addOpt(); addOpt();
+        await load();
+      } catch (er) { toast(friendlyError(er), 'error'); }
+    }, 'Publicando…');
+  });
 }
 
 // ---------------------------------------------------------------------

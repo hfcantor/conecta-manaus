@@ -27,6 +27,7 @@
       vip_plans: [{ code: 'mensal', name: 'VIP Mensal', price: 14.9, days: 30, active: true }, { code: 'anual', name: 'VIP Anual', price: 149, days: 365, active: true }],
       vip_payments: [], terms_acceptance: [], content_reports: [], user_blocks: [], banned_users: [],
       requests: [], request_replies: [], statuses: [], mural_posts: [], mural_likes: [], mural_comments: [],
+      polls: [], poll_votes: [],
     };
   }
   const load = () => { try { const d = JSON.parse(localStorage.getItem(KEY)); return d ? { ...v2Seed(), ...d } : seed(); } catch { return seed(); } };
@@ -126,6 +127,11 @@
       return { id: m.id, kind: m.kind, community: m.community, body: m.body, photo: m.photo, created_at: m.created_at, author_name: a.name, author_photo: a.photo, author_worker_id: a.worker_id,
         is_mine: m.author_id === uid(), likes_count: db.mural_likes.filter((l) => l.post_id === m.id).length, comments_count: db.mural_comments.filter((c) => c.post_id === m.id).length,
         liked_by_me: db.mural_likes.some((l) => l.post_id === m.id && l.user_id === uid()) }; }),
+    polls_public: () => db.polls.map((p) => ({ id: p.id, question: p.question, community: p.community, created_at: p.created_at, closes_at: p.closes_at,
+      is_open: !p.closed && (!p.closes_at || new Date(p.closes_at) > new Date()),
+      total_votes: db.poll_votes.filter((v) => v.poll_id === p.id).length,
+      my_option: db.poll_votes.find((v) => v.poll_id === p.id && v.user_id === uid())?.option_id ?? null,
+      options: p.options.map((o) => ({ id: o.id, label: o.label, votes: db.poll_votes.filter((v) => v.option_id === o.id).length })) })),
     mural_comments_public: () => db.mural_comments.filter((c) => okUser(c.author_id)).map((c) => { const a = person(c.author_id); const m = db.mural_posts.find((x) => x.id === c.post_id);
       return { id: c.id, post_id: c.post_id, body: c.body, created_at: c.created_at, author_name: a.name, author_photo: a.photo, author_worker_id: a.worker_id, is_mine: c.author_id === uid(),
         can_delete: c.author_id === uid() || m?.author_id === uid() || isAdmin() }; }),
@@ -255,6 +261,16 @@
         messages_7d: db.messages.length, pending: db.workers.filter((w) => w.status === 'pending').length, reports_open: db.reports.filter((r) => r.status === 'open').length, push_devices: db.push.length, banned: 0 };
     },
     admin_vip_workers() { if (!isAdmin()) throw err('Acesso negado.', '42501'); return db.workers.filter((w) => w.vip_until && new Date(w.vip_until) > new Date()).map((w) => ({ id: w.id, full_name: w.full_name, profession: w.profession, vip_until: w.vip_until })); },
+    admin_create_poll(a) {
+      if (!isAdmin()) return null;
+      const opts = (a.p_options || []).map((x) => String(x).trim().slice(0, 60)).filter(Boolean);
+      if (opts.length < 2 || opts.length > 6) throw err('Coloque de 2 a 6 opções.', 'P0001');
+      const p = { id: uuid(), question: String(a.p_question).trim(), community: a.p_community || null, created_by: uid(), created_at: now(), closed: false,
+        closes_at: a.p_days ? new Date(Date.now() + a.p_days * 864e5).toISOString() : null, options: opts.map((label, i) => ({ id: uuid(), label, position: i + 1 })) };
+      db.polls.push(p);
+      if (a.p_notify) db.users.forEach((u) => notify(u.id, 'broadcast', 'Nova enquete: sua opinião conta!', p.question, '#/enquetes'));
+      save(); return p.id;
+    },
     admin_broadcast(a) {
       if (!isAdmin()) throw err('Acesso negado.', '42501');
       let n = 0; db.users.forEach((u) => { if (u.id !== uid()) { notify(u.id, 'broadcast', a.p_title, a.p_body, a.p_link); n++; } }); save(); return n;
@@ -362,6 +378,8 @@
       if (t === 'messages') return rows.filter((m) => isParticipant(db.conversations.find((c) => c.id === m.conversation_id)));
       if (t === 'reviews') return rows.filter((r) => r.author_id === uid() || workerOf(r.worker_id)?.user_id === uid() || isAdmin());
       if (t === 'posts') return rows.filter((r) => r.author_id === uid() || isAdmin());
+      if (t === 'polls') { if (!isAdmin()) throw err('permission denied for table polls', '42501'); return rows; }
+      if (t === 'poll_votes') { if (!uid()) throw err('permission denied for table poll_votes', '42501'); return rows.filter((r) => r.user_id === uid()); }
       if (['requests', 'request_replies', 'statuses', 'mural_posts', 'mural_comments', 'mural_likes'].includes(t)) {
         if (!uid()) throw err('permission denied for table ' + t, '42501');
         if (t === 'mural_likes') return rows.filter((r) => r.user_id === uid());
@@ -386,7 +404,7 @@
     run() {
       const t = this.t;
       if (this.op === 'select') return this.finish(this.shape(this.visible(this.table())).map((r) => ({ ...r })));
-      const writeAdmin = ['categories', 'professions', 'vip_plans'].includes(t);
+      const writeAdmin = ['categories', 'professions', 'vip_plans', 'polls'].includes(t);
       if (writeAdmin && !isAdmin()) return { data: null, error: err('new row violates row-level security policy for table "' + t + '"', '42501') };
       if (this.op === 'upsert' && t === 'terms_acceptance') {
         if (!uid() || this.payload.user_id !== uid()) return { data: null, error: err('new row violates row-level security policy for table "terms_acceptance"', '42501') };
@@ -468,6 +486,14 @@
             if (!hasName(uid())) return { data: null, error: err('Informe seu nome antes de publicar.', 'P0001') };
             if (!['aviso', 'vaga', 'venda', 'doacao', 'evento'].includes(row.kind)) return { data: null, error: err('violates check constraint "mural_posts_kind_check"', '23514') };
             row = { id: uuid(), photo: null, ...row, body: (row.body || '').trim(), author_id: uid(), created_at: now() };
+          } else if (t === 'poll_votes') {
+            if (!uid()) return { data: null, error: err('permission denied for table poll_votes', '42501') };
+            if (!hasName(uid())) return { data: null, error: err('Informe seu nome antes de votar.', 'P0001') };
+            const pl = db.polls.find((x) => x.id === row.poll_id);
+            if (!pl || pl.closed || (pl.closes_at && new Date(pl.closes_at) <= new Date())) return { data: null, error: err('Esta enquete já foi encerrada.', 'P0001') };
+            if (!pl.options.some((o) => o.id === row.option_id)) return { data: null, error: err('Opção inválida.', 'P0001') };
+            if (db.poll_votes.some((v) => v.poll_id === row.poll_id && v.user_id === uid())) return { data: null, error: err('duplicate key value violates unique constraint "poll_votes_pkey"', '23505') };
+            row = { poll_id: row.poll_id, option_id: row.option_id, user_id: uid(), created_at: now() };
           } else if (t === 'mural_likes') {
             if (db.mural_likes.some((l) => l.post_id === row.post_id && l.user_id === uid())) return { data: null, error: err('duplicate key', '23505') };
             row = { ...row, user_id: uid(), created_at: now() };
@@ -502,6 +528,7 @@
         if (t === 'reviews') return r.author_id === uid() || (this.op === 'update' && workerOf(r.worker_id)?.user_id === uid()) || isAdmin();
         if (['posts', 'post_comments', 'requests', 'request_replies', 'statuses', 'mural_posts', 'mural_comments', 'mural_likes'].includes(t)) return true;   // visible() já filtrou
         if (['post_likes', 'follows', 'notifications'].includes(t)) return true;
+        if (t === 'poll_votes') return false;
         return writeAdmin;
       };
       const targets = mine.filter(can);
@@ -512,6 +539,7 @@
           if (t === 'reviews' && r.author_id !== uid() && !isAdmin()) { n.rating = r.rating; n.comment = r.comment; if (n.reply !== r.reply) notify(r.author_id, 'review_reply', `${person(uid()).name} respondeu sua avaliação`, n.reply, `#/profissional/${r.worker_id}?aba=avaliacoes`); }
           if (t === 'reviews' && r.author_id === uid()) n.reply = r.reply;
           if (t === 'workers') { const c = CHECKS.workers(n); if (c) throw c; }
+          if (t === 'polls') { n.question = r.question; n.community = r.community; n.options = r.options; }
           Object.assign(r, n); return { ...r };
         });
         save(); return this.finish(this.ret ? out : []);
@@ -521,6 +549,7 @@
         const gone = new Set(targets);
         db[t] = db[t].filter((r) => !gone.has(r));
         if (t === 'workers') { db.worker_photos = db.worker_photos.filter((p) => !ids.has(p.worker_id)); }
+        if (t === 'polls') db.poll_votes = db.poll_votes.filter((v) => !ids.has(v.poll_id));
         save(); return this.finish([]);
       }
     }

@@ -679,3 +679,28 @@ export async function workerAchievements(workerId) {
 export async function workerOfWeek() {
   try { return (check(await sb.rpc('worker_of_week')) ?? [])[0] ?? null; } catch { return null; }
 }
+
+// ------------------------------------------------------------------
+// Enquetes (o administrador pergunta, a comunidade vota)
+// ------------------------------------------------------------------
+export async function listPolls({ community = null, onlyOpen = false, limit = 20 } = {}) {
+  let q = sb.from('polls_public').select('*').order('created_at', { ascending: false }).limit(limit);
+  if (onlyOpen) q = q.eq('is_open', true);
+  if (community) q = q.or(`community.is.null,community.eq.${community}`);
+  return check(await q) ?? [];
+}
+export async function votePoll(pollId, optionId) {
+  const { error } = await sb.from('poll_votes').insert({ poll_id: pollId, option_id: optionId });
+  if (error) throw error;
+}
+export async function adminCreatePoll({ question, options, community = null, days = null, notify = false }) {
+  return check(await sb.rpc('admin_create_poll', { p_question: question, p_options: options, p_community: community || null, p_days: days, p_notify: !!notify }));
+}
+export async function adminSetPollClosed(id, closed) {
+  const { error } = await sb.from('polls').update({ closed }).eq('id', id);
+  if (error) throw error;
+}
+export async function adminDeletePoll(id) {
+  const { error } = await sb.from('polls').delete().eq('id', id);
+  if (error) throw error;
+}

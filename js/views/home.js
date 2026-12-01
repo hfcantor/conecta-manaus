@@ -6,6 +6,7 @@ import { workerCard, bairroOptions } from '../components.js';
 import { postCard, bindPosts } from '../social.js';
 import { statusBar } from '../status.js';
 import { weekCard } from '../achievements.js';
+import { pollCard, bindPolls } from '../polls.js';
 import { openLightbox } from './profile.js';
 import { COMMUNITIES, friendlyError } from '../utils.js';
 
@@ -69,6 +70,7 @@ export async function homeView({ el, ctx, isCurrent }) {
     </div>
     <div class="container">
       <div data-status></div>
+      <div data-polls></div>
       <section class="section" aria-labelledby="h-join">
         <h2 class="sr-only" id="h-join">Participe</h2>
         <div class="join-tiles">
@@ -153,6 +155,7 @@ export async function homeView({ el, ctx, isCurrent }) {
   loadLists();
   loadTeaser();
   loadExtras();
+  loadPolls();
 
   async function loadExtras() {
     let worker = null;
@@ -160,6 +163,21 @@ export async function homeView({ el, ctx, isCurrent }) {
     statusBar($('[data-status]', el), ctx, { worker, isCurrent });
     const w = await api.workerOfWeek();
     if (isCurrent() && w) mount($('[data-week]', el), html`<div class="section">${weekCard(w)}</div>`);
+  }
+
+  async function loadPolls() {
+    const box = $('[data-polls]', el);
+    try {
+      let polls = (await api.listPolls({ community: state.community || null, onlyOpen: true, limit: 2 }));
+      if (!isCurrent() || !polls.length) return;
+      const draw = () => {
+        mount(box, html`<section class="section" aria-labelledby="h-polls">
+          <div class="section-head"><h2 id="h-polls">${icon('chart-column', { size: 22 })} Dê sua opinião</h2><a class="link-more" href="#/enquetes">Ver enquetes ${icon('chevron-right', { size: 16 })}</a></div>
+          <div class="stack">${polls.map((p) => pollCard(p))}</div></section>`);
+        bindPolls(box, ctx, polls, (fresh) => { polls = polls.map((x) => (x.id === fresh.id ? fresh : x)); draw(); });
+      };
+      draw();
+    } catch { /* a página funciona sem as enquetes */ }
   }
 
   async function loadTeaser() {

@@ -1,7 +1,7 @@
 // Service worker do Conecta Manaus: abre rápido e mostra o app mesmo sem sinal.
 // Estratégia: rede primeiro (sempre pega a versão nova) com cópia salva para quando estiver offline.
 // Chamadas ao Supabase (dados, login, fotos) NUNCA são guardadas.
-const VERSION = 'pca-v1';
+const VERSION = 'pca-v2';
 const SHELL = [
   './', 'index.html', 'css/styles.css', 'admin.css', 'admin-app.js', 'js/config.js', 'js/vendor/supabase.js',
   'icons/admin-icon.svg', 'icons/admin-192.png', 'fonts/plus-jakarta-sans-latin-wght-normal.woff2', 'manifest.webmanifest',

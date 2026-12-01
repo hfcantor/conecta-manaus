@@ -906,6 +906,81 @@ async function signupAndRegister(page, base, { email, name, whatsapp, community 
     await x.context.close();
   }
 
+  step('13e. Enquetes: admin cria, comunidade vota, resultado público');
+  {
+    const e = await newPage(browser, base);
+    const E = e.page;
+    const adminLogin = async () => {
+      await E.evaluate(() => localStorage.removeItem('mocksession'));
+      await E.goto(base + '/admin/#/admin/enquetes'); await E.reload();
+      await E.waitForSelector('#email'); await E.fill('#email', 'admin@planalto.test'); await E.fill('#password', 'admin123');
+      await E.click('button[type=submit]'); await E.waitForSelector('[data-pf]');
+    };
+    const clientLogin = async (email, signup) => {
+      await E.evaluate(() => localStorage.removeItem('mocksession'));
+      await E.goto(base + '/#/entrar'); await E.reload(); await E.waitForSelector('[data-auth] [data-form]');
+      if (signup) await E.click('[data-mode=signup]');
+      await E.fill('#email', email); await E.fill('#password', 'senha123'); if (signup) await E.check('[data-terms]');
+      await E.click('[data-form] button[type=submit]');
+      await E.waitForFunction(() => !location.hash.startsWith('#/entrar'));
+    };
+    await E.goto(base + '/'); await E.waitForSelector('.hero');
+    await adminLogin();
+    // validações do formulário
+    await E.fill('[data-pf] input[name=q]', 'Qual serviço falta no Planalto?');
+    await E.fill('[data-pf] [data-o] >> nth=0', 'Eletricista');
+    await E.click('[data-pf] button[type=submit]');
+    ok((await E.locator('[data-pl] .poll').count()) === 0, 'admin: com 1 opção a enquete NÃO é criada');
+    await E.fill('[data-pf] [data-o] >> nth=1', 'Encanador');
+    await E.click('[data-add]'); await E.fill('[data-pf] [data-o] >> nth=2', 'Mecânico <b>x</b>');
+    await E.click('[data-pf] button[type=submit]');
+    await E.waitForSelector('[data-pl] .poll');
+    ok((await text(E, '[data-pl] .poll')).includes('Qual serviço falta no Planalto?'), 'admin: enquete publicada aparece na lista');
+    ok((await text(E, '[data-pl] .poll')).includes('Mecânico <b>x</b>'), 'opção é escapada (sem HTML)');
+    await snap(E, '43-admin-enquetes.png', true);
+
+    // visitante vê na página inicial, mas precisa entrar para votar
+    await E.evaluate(() => localStorage.removeItem('mocksession'));
+    await E.goto(base + '/#/'); await E.reload(); await E.waitForSelector('[data-polls] .poll');
+    ok((await E.locator('[data-polls] .poll-opt').count()) === 3, 'início mostra a enquete com 3 opções');
+    await E.click('[data-polls] .poll-opt >> nth=0');
+    await E.waitForFunction(() => location.hash.startsWith('#/entrar'));
+    ok(true, 'visitante: votar leva para entrar');
+
+    // cliente vota (uma vez) e vê o resultado
+    await clientLogin('votante@teste.com', true);
+    await E.goto(base + '/#/enquetes'); await E.waitForSelector('.poll-opt');
+    await E.click('.poll-opt >> nth=1');
+    await E.waitForSelector('#pn-name, .poll-bar');
+    if (await E.locator('#pn-name').count()) {
+      await E.fill('#pn-name', 'Vera Votante'); await E.click('.modal button[type=submit]');
+      await E.waitForSelector('.poll-bar', { timeout: 5000 }).catch(async () => { await E.click('.poll-opt >> nth=1'); });
+    }
+    await E.waitForSelector('.poll-bar');
+    ok((await E.locator('.poll-opt').count()) === 0, 'depois de votar as opções viram barras');
+    ok((await text(E, '.poll-bar.mine')).includes('Encanador') && (await text(E, '.poll-bar.mine')).includes('100%'), 'meu voto aparece marcado com 100%');
+    ok((await text(E, '.poll-thanks')).includes('Obrigado'), 'mensagem de agradecimento');
+    await snap(E, '44-enquete-resultado.png', true);
+    ok((await E.evaluate(() => window.__mockDb().poll_votes.length)) === 1, 'um voto gravado');
+
+    // admin vê o resultado e encerra; ninguém mais vota; depois apaga
+    await adminLogin();
+    await E.waitForSelector('[data-pl] .poll');
+    ok((await text(E, '[data-pl] .poll')).includes('1 voto'), 'admin vê 1 voto');
+    await E.click('[data-toggle]'); await E.waitForSelector('[data-pl] .poll.closed');
+    ok((await text(E, '[data-pl] .poll')).includes('Encerrada'), 'admin encerra a enquete');
+    await E.evaluate(() => localStorage.removeItem('mocksession'));
+    await E.goto(base + '/#/'); await E.reload(); await E.waitForSelector('.hero');
+    await E.waitForTimeout(300);
+    ok((await E.locator('[data-polls] .poll').count()) === 0, 'enquete encerrada some do início');
+    await adminLogin(); await E.waitForSelector('[data-pl] .poll');
+    await E.click('[data-del]'); await E.click('.modal [data-act=yes]');
+    await E.waitForFunction(() => !document.querySelector('[data-pl] .poll'));
+    ok((await E.evaluate(() => window.__mockDb().polls.length + window.__mockDb().poll_votes.length)) === 0, 'admin apaga a enquete e os votos');
+    allErrors.push(...E.errors);
+    await e.context.close();
+  }
+
   step('13. Falha de envio de foto não perde o cadastro');
   const f = await newPage(browser, base, { mock: { failUpload: true } });
   await f.page.goto(base + '/');
