@@ -1,0 +1,17 @@
+{
+  "name": "conecta-manaus",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Conecta Manaus — Quem precisa encontra. Quem trabalha aparece.",
+  "type": "module",
+  "scripts": {
+    "start": "npx --yes serve . -l 8080",
+    "test:unit": "node --test tests/unit/utils.test.mjs",
+    "test:db": "bash tests/db/run.sh",
+    "test:e2e": "node tests/e2e/run.cjs",
+    "test": "npm run test:unit && npm run test:e2e"
+  },
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  }
+}

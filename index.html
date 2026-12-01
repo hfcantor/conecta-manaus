@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="google-site-verification" content="LUlhMtYsa43VCeBYTbrbtDYfNJUAd-5GlVbwMIlPFQI" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Conecta Manaus — Quem precisa encontra. Quem trabalha aparece.</title>
+  <meta name="description" content="A rede social dos trabalhadores de Manaus. Encontre profissionais, veja avaliações e trabalhos, converse e chame no WhatsApp.">
+  <meta name="theme-color" content="#0a3440">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta property="og:title" content="Conecta Manaus">
+  <meta property="og:description" content="Quem precisa encontra. Quem trabalha aparece.">
+  <meta property="og:type" content="website">
+  <link rel="preload" href="fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="sr-only" href="#app" id="skip">Ir para o conteúdo</a>
+
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="#/" aria-label="Conecta Manaus — página inicial">
+        <img class="brand-mark" src="icons/logo-mark.svg" width="40" height="40" alt="">
+        <span class="brand-text"><b>CONECTA <span>MANAUS</span></b><small>Quem precisa encontra. Quem trabalha aparece.</small></span>
+      </a>
+      <nav class="nav-desktop" aria-label="Principal">
+        <a href="#/" data-nav="home">Início</a>
+        <a href="#/buscar" data-nav="search">Buscar profissionais</a>
+        <a href="#/feed" data-nav="feed">Feed</a>
+        <a href="#/pedidos" data-nav="pedidos">Pedidos</a>
+        <a href="#/mural" data-nav="mural">Mural</a>
+        <a href="#/cadastrar" data-nav="register">Cadastre seu serviço</a>
+        <a href="#/vip" data-nav="vip" class="nav-vip">VIP</a>
+      </nav>
+      <div class="header-actions">
+        <button class="btn btn-outline btn-sm install-btn" id="install-btn" type="button">Instalar app</button>
+        <a class="icon-btn logged-only" id="msg-link" href="#/mensagens" aria-label="Mensagens" hidden><span data-i="messages-square"></span><span class="dot-badge" id="msg-badge" hidden></span></a>
+        <a class="icon-btn logged-only" id="bell-link" href="#/notificacoes" aria-label="Notificações" hidden><span data-i="bell"></span><span class="dot-badge" id="bell-badge" hidden></span></a>
+        <a class="btn btn-navy btn-sm" id="account-link" href="#/minha-conta">Entrar</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="app" tabindex="-1" aria-live="polite">
+    <div class="loading-screen"><span class="spinner" role="status" aria-label="Carregando"></span></div>
+    <noscript><p class="noscript">Para usar o Conecta Manaus, ative o JavaScript no navegador.</p></noscript>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-brand">
+        <img src="icons/logo-mark.svg" width="44" height="44" alt="">
+        <b>CONECTA MANAUS</b>
+      </div>
+      <p>Conectando trabalhadores e oportunidades.</p>
+      <div class="footer-communities" aria-label="Comunidades atendidas">
+        Atendemos <span>todos os bairros de Manaus</span>
+      </div>
+      <nav class="footer-links" aria-label="Rodapé">
+        <a href="#/">Início</a><a href="#/buscar">Buscar profissionais</a><a href="#/feed">Feed</a><a href="#/cadastrar">Cadastre seu serviço</a><a href="#/vip">Área VIP</a>
+        <a href="#/minha-conta">Minha conta</a><a href="termos.html">Termos de Uso</a><a href="privacidade.html">Política de privacidade</a><a href="excluir-conta.html">Excluir conta e dados</a>
+      </nav>
+      <p class="copy">Quem precisa encontra. Quem trabalha aparece. • Combine sempre o valor antes de começar o serviço.</p>
+    </div>
+  </footer>
+
+  <nav class="tabbar" aria-label="Menu do aplicativo">
+    <a href="#/" data-nav="home"><span data-i="house"></span>Início</a>
+    <a href="#/buscar" data-nav="search"><span data-i="search"></span>Buscar</a>
+    <a href="#/feed" data-nav="feed"><span data-i="newspaper"></span>Feed</a>
+    <a href="#/mensagens" data-nav="messages"><span data-i="messages-square"></span>Mensagens<span class="tab-badge" id="tab-msg-badge" hidden></span></a>
+    <a href="#/minha-conta" data-nav="account"><span data-i="user-round"></span><span id="tab-account-label">Conta</span></a>
+  </nav>
+
+  <script src="js/vendor/supabase.js"></script>
+  <script src="js/config.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

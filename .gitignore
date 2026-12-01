@@ -1,0 +1,6 @@
+node_modules/
+tests/e2e/screenshots/
+.env
+*.local
+.DS_Store
+dist/

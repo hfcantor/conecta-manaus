@@ -1,0 +1,19 @@
+/* App administrativo: visual escuro/dourado para não confundir com o site */
+.admin-header { background: #1a1f2e; border-bottom-color: #2a3145; }
+.admin-header .brand-text b, .admin-header .brand-text small { color: #fff; }
+.admin-header .brand-text b span { color: #f6c544; }
+.admin-header .icon-btn { color: #fff; }
+.admin-header .icon-btn:hover { background: rgba(255,255,255,.08); }
+.admin-header .btn-ghost { --b-fg: #f6c544; }
+.admin-header .btn-outline { --b-fg: #fff; --b-bd: rgba(255,255,255,.4); }
+.admin-app .admin-tabbar[hidden] { display: none; }
+.admin-tabbar a[aria-current=page] { color: #b7791f; }
+.admin-tabbar a[aria-current=page]::before { background: #e0a21b; }
+.admin-app .site-footer { display: none; }
+.admin-app .tabbar { display: grid; }
+@media (min-width: 820px) { .admin-app .tabbar { display: none; } }
+/* no celular o menu de baixo substitui as abas do topo (menos "Categorias", que continua nas abas) */
+@media (max-width: 819px) { .admin-app .admin-tabs { margin-bottom: 8px; } }
+.admin-gate { max-width: 460px; margin: 24px auto; }
+.success-hero .big-ico.wa { background: #dcf8c6; color: #128c7e; }
+.success-hero .big-ico.mail { background: #e0edff; color: #1d4ed8; }

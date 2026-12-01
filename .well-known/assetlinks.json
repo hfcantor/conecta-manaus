@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.conectamanaus.app",
+    "sha256_cert_fingerprints": ["8A:3F:DD:39:25:A0:93:18:78:80:D2:89:D9:30:82:FE:E0:F2:83:0E:B9:2D:A1:7E:0C:E3:25:BA:0F:1E:31:DB"]
+  }
+}]

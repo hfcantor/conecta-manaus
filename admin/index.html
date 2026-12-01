@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Conecta Manaus Admin</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#1a1f2e">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/admin-icon.svg">
+  <link rel="apple-touch-icon" href="icons/admin-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="preload" href="fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body class="admin-app">
+  <header class="site-header admin-header">
+    <div class="container">
+      <a class="brand" href="#/admin/resumo" aria-label="Conecta Manaus Admin — resumo">
+        <img class="brand-mark" src="icons/admin-icon.svg" width="40" height="40" alt="">
+        <span class="brand-text"><b>MANAUS <span>ADMIN</span></b><small>Painel do dono</small></span>
+      </a>
+      <div class="header-actions">
+        <button class="btn btn-outline btn-sm install-btn" id="install-btn" type="button">Instalar app</button>
+        <a class="icon-btn logged-only" id="bell-link" href="#/notificacoes" aria-label="Notificações" hidden><span data-i="bell"></span><span class="dot-badge" id="bell-badge" hidden></span></a>
+        <a class="btn btn-ghost btn-sm" id="site-link" href="https://conecta-manaus.netlify.app" target="_blank" rel="noopener">Abrir o site</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="app" tabindex="-1" aria-live="polite">
+    <div class="loading-screen"><span class="spinner" role="status" aria-label="Carregando"></span></div>
+    <noscript><p class="noscript">Ative o JavaScript.</p></noscript>
+  </main>
+
+  <nav class="tabbar admin-tabbar logged-only" aria-label="Menu do administrador" hidden>
+    <a href="#/admin/resumo" data-nav="resumo"><span data-i="chart-column"></span>Resumo</a>
+    <a href="#/admin/profissionais" data-nav="profissionais"><span data-i="user-check"></span>Aprovar<span class="tab-badge" id="tab-pending" hidden></span></a>
+    <a href="#/admin/denuncias" data-nav="denuncias"><span data-i="flag"></span>Denúncias<span class="tab-badge" id="tab-reports" hidden></span></a>
+    <a href="#/admin/vip" data-nav="vip"><span data-i="crown"></span>VIP</a>
+    <a href="#/admin/seguranca" data-nav="seguranca"><span data-i="shield-check"></span>Segurança<span class="tab-badge" id="tab-security" hidden></span></a>
+  </nav>
+
+  <script src="js/vendor/supabase.js"></script>
+  <script src="js/config.js"></script>
+  <script type="module" src="admin-app.js"></script>
+</body>
+</html>

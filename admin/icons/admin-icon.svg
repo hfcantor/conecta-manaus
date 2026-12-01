@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Conecta Manaus Admin">
+  <defs><clipPath id="r"><rect width="64" height="64" rx="16"/></clipPath>
+  <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1a1f2e"/><stop offset="1" stop-color="#06272e"/></linearGradient>
+  <linearGradient id="o" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6c544"/><stop offset="1" stop-color="#d9951a"/></linearGradient></defs>
+  <g clip-path="url(#r)">
+    <rect width="64" height="64" fill="url(#g)"/>
+    <path d="M-2 54 C 12 49, 24 58, 36 54 S 54 49, 66 53 V66 H-2 Z" fill="#d4892a" opacity=".9"/><path d="M-2 59 C 12 55, 24 63, 36 60 S 54 55, 66 58 V66 H-2 Z" fill="#14110c"/>
+    <path d="M32 9 L49 15 V29 C49 40 41.5 47 32 51 C22.5 47 15 40 15 29 V15 Z" fill="url(#o)"/>
+    <path d="M24 29.5 L30 35.5 L41 23.5" fill="none" stroke="#1a1f2e" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
