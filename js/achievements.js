@@ -43,5 +43,6 @@ export function weekCard(w) {
     <span class="week-tag">${icon('rocket', { size: 16 })} Profissional da semana</span>
     <span class="week-body">${avatar(w.full_name, photoUrl(w.photo_path), 64)}
       <span><b class="week-name">${w.full_name}</b><br><span class="week-prof">${w.profession} • ${w.community}</span><br>${ratingInline(w, { size: 15 })}</span></span>
+    ${w.spotlight_blurb ? html`<span class="week-blurb">“${w.spotlight_blurb}”</span>` : ''}
   </a>`;
 }

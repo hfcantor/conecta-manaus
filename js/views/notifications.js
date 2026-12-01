@@ -7,7 +7,7 @@ import { pushSupported, pushState, enablePush, disablePush } from '../push.js';
 
 const ICON = {
   review: 'star', review_reply: 'message-square', like: 'heart', comment: 'message-square', follow: 'user-plus',
-  post: 'newspaper', message: 'messages-square', approved: 'circle-check', rejected: 'circle-x', vip: 'crown', referral: 'gift', request: 'hand-helping', request_reply: 'handshake',
+  post: 'newspaper', news: 'megaphone', message: 'messages-square', approved: 'circle-check', rejected: 'circle-x', vip: 'crown', referral: 'gift', request: 'hand-helping', request_reply: 'handshake',
 };
 
 export async function notificationsView({ el, ctx, isCurrent }) {

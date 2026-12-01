@@ -21,3 +21,5 @@ echo "== rodando testes de interação =="
 run interact_tests.sql
 echo "== rodando testes de enquetes =="
 run polls_tests.sql
+echo "== rodando testes dos extras do admin =="
+run extras_tests.sql

@@ -677,8 +677,36 @@ export async function workerAchievements(workerId) {
   try { return check(await sb.rpc('worker_achievements', { p_worker: workerId })); } catch { return null; }
 }
 export async function workerOfWeek() {
+  try {
+    // indicação do administrador tem prioridade sobre o cálculo automático
+    const sp = check(await sb.from('spotlight_public').select('worker_id, blurb, ends_at').maybeSingle());
+    if (sp) {
+      const w = check(await sb.from('workers_public').select('*').eq('id', sp.worker_id).maybeSingle());
+      if (w) return { ...w, spotlight_blurb: sp.blurb, spotlight_ends: sp.ends_at };
+    }
+  } catch { /* cai no cálculo automático */ }
   try { return (check(await sb.rpc('worker_of_week')) ?? [])[0] ?? null; } catch { return null; }
 }
+export async function adminSetSpotlight({ workerId, blurb, days = 7, notify = false }) {
+  return check(await sb.rpc('admin_set_spotlight', { p_worker: workerId, p_blurb: blurb, p_days: days, p_notify: !!notify }));
+}
+export async function adminClearSpotlight() { check(await sb.rpc('admin_clear_spotlight')); }
+export async function adminCurrentSpotlight() {
+  try { return check(await sb.from('spotlight_public').select('worker_id, blurb, ends_at').maybeSingle()); } catch { return null; }
+}
+
+// ------------------------------------------------------------------
+// Avisos agendados, sugestões e participação
+// ------------------------------------------------------------------
+export async function adminScheduleBroadcast({ title, body, link, audience, sendAt }) {
+  return check(await sb.rpc('admin_schedule_broadcast', { p_title: title, p_body: body, p_link: link, p_audience: audience, p_send_at: sendAt }));
+}
+export async function adminListScheduled() { return check(await sb.rpc('admin_list_scheduled')) ?? []; }
+export async function adminCancelScheduled(id) { check(await sb.rpc('admin_cancel_scheduled', { p_id: id })); }
+export async function sendSuggestion(kind, body) { return check(await sb.rpc('send_suggestion', { p_kind: kind, p_body: body })); }
+export async function adminListSuggestions(status = null) { return check(await sb.rpc('admin_list_suggestions', { p_status: status })) ?? []; }
+export async function adminSetSuggestion(id, status) { check(await sb.rpc('admin_set_suggestion', { p_id: id, p_status: status })); }
+export async function adminEngagement() { try { return check(await sb.rpc('admin_engagement')); } catch { return null; } }
 
 // ------------------------------------------------------------------
 // Enquetes (o administrador pergunta, a comunidade vota)
@@ -704,3 +732,14 @@ export async function adminDeletePoll(id) {
   const { error } = await sb.from('polls').delete().eq('id', id);
   if (error) throw error;
 }
+
+// ------------------------------------------------------------------
+// Novidades do administrador (todo mundo já segue; cada novidade vira aviso)
+// ------------------------------------------------------------------
+export async function listNews(limit = 20) {
+  return check(await sb.from('admin_news_public').select('*').order('created_at', { ascending: false }).limit(limit)) ?? [];
+}
+export async function myNewsFollow() { try { return !!check(await sb.rpc('my_news_follow')); } catch { return true; } }
+export async function setNewsFollow(follow) { return check(await sb.rpc('set_news_follow', { p_follow: !!follow })); }
+export async function adminPostNews({ title, body, link }) { return check(await sb.rpc('admin_post_news', { p_title: title, p_body: body, p_link: link || null })); }
+export async function adminDeleteNews(id) { check(await sb.rpc('admin_delete_news', { p_id: id })); }

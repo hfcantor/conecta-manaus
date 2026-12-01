@@ -3200,7 +3200,7 @@ begin
     'terms_acceptance','banned_users','user_blocks','content_reports','audit_log','security_events',
     'referral_codes','referrals','referral_rewards',
     'requests','request_replies','statuses','mural_posts','mural_likes','mural_comments',
-    'polls','poll_options','poll_votes'] loop
+    'polls','poll_options','poll_votes','spotlight','scheduled_broadcasts','suggestions','admin_news','news_optout'] loop
     execute format('select coalesce(jsonb_agg(to_jsonb(x)), ''[]''::jsonb) from public.%I x', t) into part;
     r := r || jsonb_build_object(t, part);
   end loop;
@@ -3338,3 +3338,272 @@ create policy poll_votes_insert on public.poll_votes for insert to authenticated
 revoke all on function public.polls_guard(), public.poll_votes_guard() from public, anon, authenticated;
 revoke all on function public.admin_create_poll(text, text[], text, int, boolean) from public, anon;
 grant execute on function public.admin_create_poll(text, text[], text, int, boolean) to authenticated;
+
+-- =====================================================================
+-- 22) EXTRAS DO ADMIN: profissional da semana, avisos agendados, sugestões, participação
+-- =====================================================================
+
+-- ---------- Profissional da semana ----------
+create table if not exists public.spotlight (
+  id         uuid primary key default gen_random_uuid(),
+  worker_id  uuid not null references public.workers(id) on delete cascade,
+  blurb      text not null check (char_length(trim(blurb)) between 5 and 200),
+  starts_at  timestamptz not null default now(),
+  ends_at    timestamptz not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists spotlight_ends_idx on public.spotlight (ends_at desc);
+
+create or replace function public.admin_set_spotlight(p_worker uuid, p_blurb text, p_days int default 7, p_notify boolean default false)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_id uuid; v_name text;
+begin
+  if not public.admin_guard('admin_set_spotlight') then return null; end if;
+  if p_days is null or p_days < 1 or p_days > 30 then raise exception 'Prazo inválido.' using errcode = 'P0001'; end if;
+  select full_name into v_name from public.workers where id = p_worker and status = 'approved';
+  if v_name is null then raise exception 'Escolha um profissional aprovado.' using errcode = 'P0001'; end if;
+  update public.spotlight set ends_at = now() where ends_at > now();
+  insert into public.spotlight (worker_id, blurb, ends_at)
+    values (p_worker, trim(p_blurb), now() + make_interval(days => p_days)) returning id into v_id;
+  if p_notify then
+    perform public.admin_broadcast('Profissional da semana: ' || left(v_name, 60), left(trim(p_blurb), 300), '#/profissional/' || p_worker::text, 'todos');
+  end if;
+  return v_id;
+end $$;
+
+create or replace function public.admin_clear_spotlight()
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.admin_guard('admin_clear_spotlight') then return; end if;
+  update public.spotlight set ends_at = now() where ends_at > now();
+end $$;
+
+create or replace view public.spotlight_public as
+select s.worker_id, s.blurb, s.ends_at
+from public.spotlight s join public.workers w on w.id = s.worker_id and w.status = 'approved'
+where s.starts_at <= now() and s.ends_at > now()
+order by s.starts_at desc limit 1;
+
+-- ---------- Avisos agendados ----------
+create table if not exists public.scheduled_broadcasts (
+  id         uuid primary key default gen_random_uuid(),
+  title      text not null check (char_length(trim(title)) between 3 and 120),
+  body       text check (char_length(body) <= 300),
+  link       text,
+  audience   text not null default 'todos' check (audience in ('todos','profissionais','clientes')),
+  send_at    timestamptz not null,
+  sent_at    timestamptz,
+  sent_count int,
+  created_at timestamptz not null default now()
+);
+create index if not exists scheduled_broadcasts_due_idx on public.scheduled_broadcasts (send_at) where sent_at is null;
+
+create or replace function public.admin_schedule_broadcast(p_title text, p_body text, p_link text, p_audience text, p_send_at timestamptz)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_id uuid;
+begin
+  if not public.admin_guard('admin_schedule_broadcast') then return null; end if;
+  if char_length(trim(coalesce(p_title, ''))) < 3 then raise exception 'Escreva um título.' using errcode = 'P0001'; end if;
+  if p_link is not null and p_link !~ '^#/[a-z0-9/?=&_-]*$' then raise exception 'Link inválido.' using errcode = 'P0001'; end if;
+  if p_send_at is null or p_send_at < now() - interval '1 minute' or p_send_at > now() + interval '120 days' then
+    raise exception 'Escolha um horário no futuro.' using errcode = 'P0001';
+  end if;
+  insert into public.scheduled_broadcasts (title, body, link, audience, send_at)
+    values (trim(p_title), nullif(trim(coalesce(p_body, '')), ''), p_link, coalesce(p_audience, 'todos'), p_send_at) returning id into v_id;
+  return v_id;
+end $$;
+
+create or replace function public.admin_list_scheduled()
+returns setof public.scheduled_broadcasts language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.admin_guard('admin_list_scheduled') then return; end if;
+  return query select * from public.scheduled_broadcasts order by (sent_at is not null), send_at limit 50;
+end $$;
+
+create or replace function public.admin_cancel_scheduled(p_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.admin_guard('admin_cancel_scheduled') then return; end if;
+  delete from public.scheduled_broadcasts where id = p_id and sent_at is null;
+end $$;
+
+-- roda a cada 5 minutos (pg_cron): manda o que já passou do horário; sem sessão de admin
+create or replace function public.run_scheduled_broadcasts()
+returns int language plpgsql security definer set search_path = public as $$
+declare s record; u record; n int; total int := 0;
+begin
+  for s in select * from public.scheduled_broadcasts where sent_at is null and send_at <= now() order by send_at limit 20 for update skip locked loop
+    n := 0;
+    for u in
+      select au.id from auth.users au
+      where not exists (select 1 from public.banned_users b where b.user_id = au.id)
+        and (s.audience = 'todos'
+          or (s.audience = 'profissionais' and exists (select 1 from public.workers w where w.user_id = au.id and w.status = 'approved'))
+          or (s.audience = 'clientes' and not exists (select 1 from public.workers w where w.user_id = au.id)))
+      limit 20000
+    loop
+      perform public.notify(u.id, 'broadcast', left(s.title, 120), left(coalesce(s.body, ''), 300), coalesce(s.link, '#/'));
+      n := n + 1;
+    end loop;
+    update public.scheduled_broadcasts set sent_at = now(), sent_count = n where id = s.id;
+    total := total + n;
+  end loop;
+  return total;
+end $$;
+
+do $$ begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('avisos-agendados', '*/5 * * * *', 'select public.run_scheduled_broadcasts()');
+  end if;
+end $$;
+
+-- ---------- Caixa de sugestões ----------
+create table if not exists public.suggestions (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid references auth.users(id) on delete set null,
+  kind       text not null default 'ideia' check (kind in ('ideia','problema','elogio')),
+  body       text not null check (char_length(trim(body)) between 5 and 500),
+  status     text not null default 'new' check (status in ('new','read','done')),
+  created_at timestamptz not null default now()
+);
+create index if not exists suggestions_status_idx on public.suggestions (status, created_at desc);
+
+create or replace function public.send_suggestion(p_kind text, p_body text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_id uuid;
+begin
+  if v_uid is null then raise exception 'Entre na sua conta para enviar.' using errcode = 'P0001'; end if;
+  if not public.has_name(v_uid) then raise exception 'Informe seu nome antes de enviar.' using errcode = 'P0001'; end if;
+  perform public.assert_can_interact(v_uid);
+  if char_length(trim(coalesce(p_body, ''))) < 5 then raise exception 'Escreva um pouco mais.' using errcode = 'P0001'; end if;
+  if (select count(*) from public.suggestions where user_id = v_uid and created_at > now() - interval '1 day') >= 5 then
+    raise exception 'Você já enviou várias sugestões hoje. Tente amanhã.' using errcode = 'P0001';
+  end if;
+  insert into public.suggestions (user_id, kind, body)
+    values (v_uid, case when p_kind in ('ideia','problema','elogio') then p_kind else 'ideia' end, left(trim(p_body), 500)) returning id into v_id;
+  return v_id;
+end $$;
+
+create or replace function public.admin_list_suggestions(p_status text default null)
+returns table (id uuid, kind text, body text, status text, created_at timestamptz, author text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.admin_guard('admin_list_suggestions') then return; end if;
+  return query
+    select s.id, s.kind, s.body, s.status, s.created_at,
+           coalesce((select p.display_name from public.profiles p where p.user_id = s.user_id),
+                    (select w.full_name from public.workers w where w.user_id = s.user_id), 'Anônimo')
+    from public.suggestions s
+    where p_status is null or s.status = p_status
+    order by (s.status = 'new') desc, s.created_at desc limit 100;
+end $$;
+
+create or replace function public.admin_set_suggestion(p_id uuid, p_status text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.admin_guard('admin_set_suggestion') then return; end if;
+  if p_status not in ('new','read','done') then raise exception 'Status inválido.' using errcode = 'P0001'; end if;
+  update public.suggestions set status = p_status where id = p_id;
+end $$;
+
+-- ---------- Participação (enquetes, sugestões, novos cadastros) ----------
+create or replace function public.admin_engagement()
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.admin_guard('admin_engagement') then return null; end if;
+  return jsonb_build_object(
+    'polls_open', (select count(*) from public.polls p where not p.closed and (p.closes_at is null or p.closes_at > now())),
+    'votes_7d', (select count(*) from public.poll_votes where created_at > now() - interval '7 days'),
+    'votes_total', (select count(*) from public.poll_votes),
+    'suggestions_new', (select count(*) from public.suggestions where status = 'new'),
+    'signups_7d', (select count(*) from auth.users where created_at > now() - interval '7 days'),
+    'signups_prev_7d', (select count(*) from auth.users where created_at > now() - interval '14 days' and created_at <= now() - interval '7 days'),
+    'scheduled_pending', (select count(*) from public.scheduled_broadcasts where sent_at is null),
+    'spotlight_worker', (select worker_id from public.spotlight_public));
+end $$;
+
+alter table public.spotlight enable row level security;
+alter table public.scheduled_broadcasts enable row level security;
+alter table public.suggestions enable row level security;
+revoke all on public.spotlight, public.scheduled_broadcasts, public.suggestions, public.spotlight_public from anon, authenticated;
+grant select on public.spotlight_public to anon, authenticated;
+
+revoke all on function public.admin_set_spotlight(uuid, text, int, boolean), public.admin_clear_spotlight(),
+  public.admin_schedule_broadcast(text, text, text, text, timestamptz), public.admin_list_scheduled(), public.admin_cancel_scheduled(uuid),
+  public.run_scheduled_broadcasts(), public.send_suggestion(text, text), public.admin_list_suggestions(text),
+  public.admin_set_suggestion(uuid, text), public.admin_engagement() from public, anon, authenticated;
+grant execute on function public.admin_set_spotlight(uuid, text, int, boolean), public.admin_clear_spotlight(),
+  public.admin_schedule_broadcast(text, text, text, text, timestamptz), public.admin_list_scheduled(), public.admin_cancel_scheduled(uuid),
+  public.send_suggestion(text, text), public.admin_list_suggestions(text), public.admin_set_suggestion(uuid, text), public.admin_engagement() to authenticated;
+
+-- =====================================================================
+-- 23) NOVIDADES DO ADMINISTRADOR: todo mundo já "segue" o ADM e recebe aviso a cada novidade
+-- =====================================================================
+create table if not exists public.admin_news (
+  id         uuid primary key default gen_random_uuid(),
+  title      text not null check (char_length(trim(title)) between 3 and 120),
+  body       text not null default '' check (char_length(body) <= 1500),
+  link       text check (link is null or link ~ '^#/[a-z0-9/?=&_-]*$'),
+  created_at timestamptz not null default now()
+);
+create index if not exists admin_news_created_idx on public.admin_news (created_at desc);
+
+-- quem deixou de seguir o ADM (todos começam seguindo; só entra aqui quem pedir)
+create table if not exists public.news_optout (
+  user_id    uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+
+create or replace function public.admin_post_news(p_title text, p_body text default '', p_link text default null)
+returns int language plpgsql security definer set search_path = public as $$
+declare v_id uuid; u record; n int := 0;
+begin
+  if not public.admin_guard('admin_post_news') then return null; end if;
+  if char_length(trim(coalesce(p_title, ''))) < 3 then raise exception 'Escreva um título.' using errcode = 'P0001'; end if;
+  if nullif(trim(p_link), '') is not null and p_link !~ '^#/[a-z0-9/?=&_-]*$' then raise exception 'Link inválido.' using errcode = 'P0001'; end if;
+  insert into public.admin_news (title, body, link) values (trim(p_title), left(trim(coalesce(p_body, '')), 1500), nullif(trim(p_link), '')) returning id into v_id;
+  for u in
+    select au.id from auth.users au
+    where not exists (select 1 from public.banned_users b where b.user_id = au.id)
+      and not exists (select 1 from public.news_optout o where o.user_id = au.id)
+    limit 20000
+  loop
+    perform public.notify(u.id, 'news', left(trim(p_title), 120), left(coalesce(nullif(trim(p_body), ''), 'Toque para ver a novidade.'), 300), '#/novidades');
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+create or replace function public.admin_delete_news(p_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.admin_guard('admin_delete_news') then return; end if;
+  delete from public.admin_news where id = p_id;
+end $$;
+
+create or replace function public.set_news_follow(p_follow boolean)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid();
+begin
+  if v_uid is null then raise exception 'Entre na sua conta.' using errcode = 'P0001'; end if;
+  if p_follow then delete from public.news_optout where user_id = v_uid;
+  else insert into public.news_optout (user_id) values (v_uid) on conflict do nothing; end if;
+  return p_follow;
+end $$;
+
+create or replace function public.my_news_follow()
+returns boolean language sql stable security definer set search_path = public as $$
+  select auth.uid() is not null and not exists (select 1 from public.news_optout where user_id = auth.uid());
+$$;
+
+create or replace view public.admin_news_public as
+select id, title, body, link, created_at from public.admin_news;
+
+alter table public.admin_news enable row level security;
+alter table public.news_optout enable row level security;
+revoke all on public.admin_news, public.news_optout, public.admin_news_public from anon, authenticated;
+grant select on public.admin_news_public to anon, authenticated;
+
+revoke all on function public.admin_post_news(text, text, text), public.admin_delete_news(uuid), public.set_news_follow(boolean), public.my_news_follow() from public, anon, authenticated;
+grant execute on function public.admin_post_news(text, text, text), public.admin_delete_news(uuid), public.set_news_follow(boolean), public.my_news_follow() to authenticated;
+grant execute on function public.my_news_follow() to anon;

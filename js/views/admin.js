@@ -15,6 +15,9 @@ export const TABS = [
   ['denuncias', 'Denúncias', 'flag'],
   ['vip', 'VIP', 'crown'],
   ['enquetes', 'Enquetes', 'chart-column'],
+  ['novidades', 'Novidades', 'megaphone'],
+  ['semana', 'Da semana', 'star'],
+  ['sugestoes', 'Sugestões', 'message-square'],
   ['avisos', 'Avisos', 'megaphone'],
   ['seguranca', 'Segurança', 'shield-check'],
   ['categorias', 'Categorias', 'layers'],
@@ -68,6 +71,9 @@ export async function adminView({ el, ctx, params, isCurrent }) {
     if (tab === 'categorias') await tabCategories(body, ctx, guard);
     if (tab === 'vip') await tabVip(body, ctx, guard);
     if (tab === 'enquetes') await tabPolls(body, ctx, guard);
+    if (tab === 'novidades') await tabNews(body, ctx, guard);
+    if (tab === 'semana') await tabSpotlight(body, ctx, guard);
+    if (tab === 'sugestoes') await tabSuggestions(body, ctx, guard);
     if (tab === 'avisos') await tabBroadcast(body, ctx, guard);
     if (tab === 'seguranca') await tabSecurity(body, ctx, guard);
   } catch (e) {
@@ -80,8 +86,18 @@ export async function adminView({ el, ctx, params, isCurrent }) {
 // ---------------------------------------------------------------------
 // Resumo / estatísticas
 // ---------------------------------------------------------------------
+function downloadCsv(name, rows) {
+  const esc = (v) => { const t = String(v ?? ''); return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const csv = '\ufeff' + rows.map((r) => r.map(esc).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+const STATUS_PT = { pending: 'Aguardando', approved: 'Aprovado', rejected: 'Rejeitado' };
+
 async function tabSummary(body, ctx, { isCurrent }) {
-  const [s, vip, ov] = await Promise.all([api.adminStats(), api.adminVipStats().catch(() => null), api.adminOverview().catch(() => null)]);
+  const [s, vip, ov, eng] = await Promise.all([api.adminStats(), api.adminVipStats().catch(() => null), api.adminOverview().catch(() => null), api.adminEngagement()]);
   if (!isCurrent()) return;
   const money = (v) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const bubble = $('[data-open-reports]'); if (bubble && s.reports_open > 0) { bubble.hidden = false; bubble.textContent = s.reports_open; }
@@ -102,6 +118,14 @@ async function tabSummary(body, ctx, { isCurrent }) {
       <div class="card kpi"><b>${ov.reviews_7d}</b><span>Avaliações (7 dias)</span></div>
       <div class="card kpi"><b>${ov.messages_7d}</b><span>Mensagens (7 dias)</span></div>
       <div class="card kpi"><b>${ov.banned}</b><span>Contas suspensas</span></div>
+    </div><h2 style="margin-top:22px">Profissionais</h2>` : ''}
+    ${eng ? html`<h2 style="margin-top:22px">Participação da comunidade</h2><div class="kpis">
+      <div class="card kpi"><b>${eng.signups_7d}</b><span>Contas novas (7 dias)</span>
+        <span class="delta ${eng.signups_7d >= eng.signups_prev_7d ? '' : 'muted'}">${eng.signups_7d >= eng.signups_prev_7d ? '▲' : '▼'} semana anterior: ${eng.signups_prev_7d}</span></div>
+      <div class="card kpi"><b>${eng.polls_open}</b><span>Enquetes abertas</span></div>
+      <div class="card kpi green"><b>${eng.votes_7d}</b><span>Votos (7 dias) • ${eng.votes_total} no total</span></div>
+      <div class="card kpi ${eng.suggestions_new > 0 ? 'warn' : ''}"><b>${eng.suggestions_new}</b><span>Sugestões novas ${eng.suggestions_new > 0 ? html`• <a href="#/admin/sugestoes">ler</a>` : ''}</span></div>
+      <div class="card kpi"><b>${eng.scheduled_pending}</b><span>Avisos agendados</span></div>
     </div><h2 style="margin-top:22px">Profissionais</h2>` : ''}
     <div class="kpis">
       <div class="card kpi"><b>${w.total}</b><span>Cadastros no total</span></div>
@@ -152,7 +176,8 @@ async function tabWorkers(body, ctx, { isCurrent }) {
       <label class="sr-only" for="a-st">Situação</label>
       <select class="input" id="a-st" style="max-width:240px">
         <option value="pending">Aguardando aprovação</option><option value="approved">Aprovados</option>
-        <option value="rejected">Rejeitados</option><option value="">Todos</option></select></div>
+        <option value="rejected">Rejeitados</option><option value="">Todos</option></select>
+      <button class="btn btn-outline" type="button" data-export>${icon('download', { size: 18 })} Baixar planilha</button></div>
     <div data-list>${skeletonCards(3)}</div>`);
   const list = $('[data-list]', body);
   const load = async () => {
@@ -168,6 +193,20 @@ async function tabWorkers(body, ctx, { isCurrent }) {
     } catch (e) { mount(list, errorState(friendlyError(e))); $('[data-retry]', list)?.addEventListener('click', load); }
   };
   $('#a-st', body).addEventListener('change', (e) => { status = e.target.value; load(); });
+  $('[data-export]', body).addEventListener('click', async (ev) => {
+    await withBusy(ev.currentTarget, async () => {
+      try {
+        const rows = await api.adminListWorkers({ status: status || null, q, limit: 5000 });
+        if (!rows.length) { toast('Não há nada para baixar com esse filtro.', 'error'); return; }
+        downloadCsv(`profissionais-${new Date().toISOString().slice(0, 10)}.csv`, [
+          ['Nome', 'Profissão', 'Comunidade', 'Atende também', 'WhatsApp', 'Situação', 'Cadastrado em'],
+          ...rows.map((w) => [w.full_name, w.profession, w.community, (w.serves_communities ?? []).filter((c) => c !== w.community).join(', '),
+            formatWhatsapp(w.whatsapp), STATUS_PT[w.status] ?? w.status, new Date(w.created_at).toLocaleDateString('pt-BR')]),
+        ]);
+        toast(`Planilha com ${rows.length} ${rows.length === 1 ? 'profissional' : 'profissionais'} baixada.`, 'success');
+      } catch (er) { toast(friendlyError(er), 'error'); }
+    }, 'Gerando…');
+  });
   let t; $('#a-q', body).addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { q = e.target.value; load(); }, 350); });
 
   list.addEventListener('click', async (e) => {
@@ -507,10 +546,21 @@ async function tabVip(body, ctx, { isCurrent }) {
 // ---------------------------------------------------------------------
 // Enquetes: perguntar para a comunidade e ver o resultado
 // ---------------------------------------------------------------------
+const POLL_TEMPLATES = [
+  { name: 'Serviço que falta', q: 'Qual serviço está faltando na nossa região?', o: ['Eletricista', 'Encanador', 'Mecânico', 'Diarista', 'Outro'] },
+  { name: 'Novidade do app', q: 'Qual novidade você quer ver primeiro no app?', o: ['Mais categorias', 'Avaliações melhores', 'Mais fotos dos trabalhos', 'Pedidos de orçamento'] },
+  { name: 'Você já usou?', q: 'Você já contratou alguém pelo app?', o: ['Sim, e gostei', 'Sim, mas não gostei', 'Ainda não'] },
+  { name: 'Melhor dia', q: 'Qual o melhor dia para um mutirão ou evento?', o: ['Sexta', 'Sábado', 'Domingo'] },
+  { name: 'Nota do app', q: 'Que nota você dá para o app hoje?', o: ['Excelente', 'Bom', 'Regular', 'Ruim'] },
+  { name: 'Como conheceu', q: 'Como você conheceu o app?', o: ['Por um amigo', 'WhatsApp', 'Redes sociais', 'Loja de aplicativos'] },
+];
+
 async function tabPolls(body, ctx, { isCurrent }) {
   mount(body, html`<form class="card block" data-pf novalidate style="margin-top:0">
     <h2>${icon('chart-column', { size: 22 })} Nova enquete</h2>
     <p class="muted small" style="margin-top:0">Pergunte à comunidade o que ela quer. Cada pessoa vota uma vez e o resultado aparece para todos.</p>
+    <div class="field"><span class="label">Modelos prontos (toque para usar)</span>
+      <div class="chip-row" data-tpl>${POLL_TEMPLATES.map((t, i) => html`<button class="chip-btn" type="button" data-i="${i}">${t.name}</button>`)}</div></div>
     <label class="field"><span class="label">Pergunta</span><input class="input" name="q" maxlength="140" placeholder="Ex.: Qual serviço está faltando na região?"></label>
     <div class="field"><span class="label">Opções (de 2 a 6)</span>
       <div class="stack" data-opts style="gap:8px"></div>
@@ -534,6 +584,14 @@ async function tabPolls(body, ctx, { isCurrent }) {
     addBtn.hidden = $$('[data-o]', optsBox).length >= 6;
   };
   addOpt(); addOpt();
+  const pf = $('[data-pf]', body);
+  $('[data-tpl]', body).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-i]'); if (!b) return;
+    const t = POLL_TEMPLATES[Number(b.dataset.i)];
+    pf.q.value = t.q; optsBox.innerHTML = '';
+    t.o.forEach((o) => addOpt(o)); while ($$('[data-o]', optsBox).length < 2) addOpt();
+    pf.q.focus();
+  });
   addBtn.addEventListener('click', () => { addOpt(); $$('[data-o]', optsBox).at(-1).focus(); });
 
   const list = $('[data-pl]', body);
@@ -584,6 +642,14 @@ async function tabPolls(body, ctx, { isCurrent }) {
 // ---------------------------------------------------------------------
 // Avisos: mandar notificação para todo mundo
 // ---------------------------------------------------------------------
+const BC_TEMPLATES = [
+  { name: 'Bom fim de semana', title: 'Bom fim de semana!', body: 'Obrigado por fazer parte da nossa comunidade. Boa semana a todos!', link: '#/', audience: 'todos' },
+  { name: 'Dê sua opinião', title: 'Sua opinião conta!', body: 'Tem enquete nova esperando o seu voto. Leva só um toque.', link: '#/', audience: 'todos' },
+  { name: 'Atualize seu perfil', title: 'Atualize seu perfil', body: 'Perfil completo, com fotos dos trabalhos, aparece mais e recebe mais contatos.', link: '#/minha-conta', audience: 'profissionais' },
+  { name: 'Convite para clientes', title: 'Precisando de um profissional?', body: 'Busque pedreiro, eletricista, diarista e mais, todos da sua comunidade.', link: '#/buscar', audience: 'clientes' },
+  { name: 'Feriado', title: 'Aviso de feriado', body: 'Neste feriado, combine o horário direto com o profissional pelo WhatsApp.', link: '#/', audience: 'todos' },
+];
+
 async function tabBroadcast(body) {
   mount(body, html`<form class="card block" data-bc novalidate style="margin-top:0">
     <h2>${icon('megaphone', { size: 22 })} Mandar um aviso</h2>
@@ -595,13 +661,57 @@ async function tabBroadcast(body) {
     <label class="field"><span class="label">Ao tocar, abrir</span>
       <select class="input" name="link"><option value="#/">Página inicial</option><option value="#/feed">Feed</option><option value="#/buscar">Buscar profissionais</option>
         <option value="#/cadastrar">Cadastre seu serviço</option><option value="#/vip">Área VIP</option><option value="#/minha-conta">Minha conta</option></select></label>
-    <button class="btn btn-primary btn-block" type="submit">${icon('send', { size: 20 })} Enviar aviso</button>
-  </form>`);
+    <label class="field"><span class="label">Quando enviar</span>
+      <select class="input" name="when"><option value="now">Agora</option><option value="later">Agendar para depois</option></select></label>
+    <label class="field" data-when hidden><span class="label">Data e hora do envio</span><input class="input" type="datetime-local" name="at"></label>
+    <button class="btn btn-primary btn-block" type="submit">${icon('send', { size: 20 })} <span data-sendlabel>Enviar aviso</span></button>
+  </form>
+  <h2 class="section-title" style="margin:20px 0 8px">${icon('clock', { size: 20 })} Avisos agendados</h2>
+  <div data-sched><p class="muted">Carregando…</p></div>
+  <h3 style="margin:18px 0 8px">Modelos prontos</h3>
+  <div class="chip-row" data-atpl>${BC_TEMPLATES.map((t, i) => html`<button class="chip-btn" type="button" data-i="${i}">${t.name}</button>`)}</div>`);
   const f = $('[data-bc]', body);
+  const schedBox = $('[data-sched]', body);
+  const loadSched = async () => {
+    try {
+      const rows = await api.adminListScheduled();
+      mount(schedBox, rows.length ? html`<div class="stack">${rows.map((r) => html`<div class="card block sched-item" style="margin:0">
+        <div><b>${r.title}</b><br><span class="muted small">${r.sent_at ? `Enviado em ${new Date(r.sent_at).toLocaleString('pt-BR')} para ${r.sent_count}` : `Sai em ${new Date(r.send_at).toLocaleString('pt-BR')}`} • ${r.audience}</span></div>
+        ${r.sent_at ? '' : html`<button class="btn btn-danger-outline btn-sm" type="button" data-cancel="${r.id}">${icon('trash-2', { size: 18 })} Cancelar</button>`}</div>`)}</div>`
+        : html`<p class="muted">Nenhum aviso agendado.</p>`);
+    } catch { mount(schedBox, html`<p class="muted">Não foi possível carregar.</p>`); }
+  };
+  loadSched();
+  schedBox.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-cancel]'); if (!b) return;
+    if (!(await confirmDialog({ title: 'Cancelar este aviso?', message: 'Ele não será enviado.', confirmText: 'Cancelar aviso' }))) return;
+    try { await api.adminCancelScheduled(b.dataset.cancel); toast('Aviso cancelado.', 'success'); loadSched(); } catch (er) { toast(friendlyError(er), 'error'); }
+  });
+  f.when.addEventListener('change', () => {
+    const later = f.when.value === 'later';
+    $('[data-when]', body).hidden = !later; $('[data-sendlabel]', body).textContent = later ? 'Agendar aviso' : 'Enviar aviso';
+    if (later && !f.at.value) { const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); f.at.value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
+  });
+  $('[data-atpl]', body).addEventListener('click', (e) => {
+    const b = e.target.closest('[data-i]'); if (!b) return;
+    const t = BC_TEMPLATES[Number(b.dataset.i)];
+    f.title.value = t.title; f.body.value = t.body; f.link.value = t.link; f.audience.value = t.audience; f.title.focus();
+  });
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const title = f.title.value.trim(), text = f.body.value.trim();
     if (title.length < 3) { toast('Escreva um título.', 'error'); f.title.focus(); return; }
+    if (f.when.value === 'later') {
+      const at = f.at.value ? new Date(f.at.value) : null;
+      if (!at || at <= new Date()) { toast('Escolha um horário no futuro.', 'error'); f.at.focus(); return; }
+      await withBusy($('button[type=submit]', f), async () => {
+        try {
+          await api.adminScheduleBroadcast({ title, body: text, link: f.link.value, audience: f.audience.value, sendAt: at.toISOString() });
+          toast(`Aviso agendado para ${at.toLocaleString('pt-BR')}.`, 'success'); f.reset(); f.when.dispatchEvent(new Event('change')); loadSched();
+        } catch (er) { toast(friendlyError(er), 'error'); }
+      }, 'Agendando…');
+      return;
+    }
     const who = f.audience.options[f.audience.selectedIndex].text.toLowerCase();
     if (!(await confirmDialog({ title: 'Enviar aviso?', message: `“${title}” vai para ${who}. Não dá para desfazer.`, confirmText: 'Enviar' }))) return;
     await withBusy($('button[type=submit]', f), async () => {
@@ -770,4 +880,125 @@ async function tabSecurity(body, ctx, { isCurrent }) {
   body.querySelectorAll('[data-dl]').forEach((b) => b.addEventListener('click', async () => {
     try { location.href = await api.backupDownloadUrl(b.dataset.dl); } catch (er) { toast(friendlyError(er), 'error'); }
   }));
+}
+
+
+// ---------------------------------------------------------------------
+// Profissional da semana (escolhido por você; sem escolha, o app calcula sozinho)
+// ---------------------------------------------------------------------
+async function tabSpotlight(body, ctx, { isCurrent }) {
+  const [cur, workers] = await Promise.all([api.adminCurrentSpotlight(), api.adminListWorkers({ status: 'approved', limit: 500 })]);
+  if (!isCurrent()) return;
+  const curW = cur ? workers.find((w) => w.id === cur.worker_id) : null;
+  mount(body, html`
+    ${cur ? html`<div class="card block" style="margin-top:0"><h2>${icon('star', { size: 22 })} Em destaque agora</h2>
+      <p style="margin:0"><b>${curW?.full_name ?? 'Profissional'}</b> — até ${new Date(cur.ends_at).toLocaleDateString('pt-BR')}</p>
+      <p class="muted" style="margin:6px 0 12px">“${cur.blurb}”</p>
+      <button class="btn btn-outline" type="button" data-clear>Tirar do destaque</button></div>`
+      : html`<div class="alert"><div><strong>Nenhum profissional escolhido.</strong><p>Enquanto isso, o app mostra automaticamente quem mais se destacou na semana.</p></div></div>`}
+    <form class="card block" data-sp novalidate>
+      <h2>Escolher o profissional da semana</h2>
+      <label class="field"><span class="label">Profissional</span>
+        <select class="input" name="w"><option value="">Escolha…</option>${workers.map((w) => html`<option value="${w.id}">${w.full_name} — ${w.profession} (${w.community})</option>`)}</select></label>
+      <label class="field"><span class="label">Frase de apresentação</span>
+        <textarea class="input" name="blurb" rows="3" maxlength="200" placeholder="Ex.: Atende rápido, com capricho e preço justo. Vale conferir!"></textarea></label>
+      <label class="field"><span class="label">Por quantos dias</span>
+        <select class="input" name="days"><option value="3">3 dias</option><option value="7" selected>7 dias</option><option value="14">14 dias</option></select></label>
+      <label class="check-row"><input type="checkbox" name="notify"> <span>Avisar todo mundo no sininho</span></label>
+      <button class="btn btn-primary btn-block" type="submit">${icon('star', { size: 20 })} Destacar</button>
+    </form>`);
+  $('[data-clear]', body)?.addEventListener('click', async (e) => {
+    await withBusy(e.currentTarget, async () => { try { await api.adminClearSpotlight(); toast('Destaque removido.', 'success'); ctx.rerender(); } catch (er) { toast(friendlyError(er), 'error'); } });
+  });
+  const f = $('[data-sp]', body);
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!f.w.value) { toast('Escolha um profissional.', 'error'); return; }
+    if (f.blurb.value.trim().length < 5) { toast('Escreva uma frase de apresentação.', 'error'); f.blurb.focus(); return; }
+    await withBusy($('button[type=submit]', f), async () => {
+      try {
+        await api.adminSetSpotlight({ workerId: f.w.value, blurb: f.blurb.value.trim(), days: Number(f.days.value), notify: f.notify.checked });
+        toast('Profissional da semana definido.', 'success'); ctx.rerender();
+      } catch (er) { toast(friendlyError(er), 'error'); }
+    }, 'Salvando…');
+  });
+}
+
+// ---------------------------------------------------------------------
+// Sugestões da comunidade
+// ---------------------------------------------------------------------
+const SUG_KIND = { ideia: 'Ideia', problema: 'Problema', elogio: 'Elogio' };
+async function tabSuggestions(body, ctx, { isCurrent }) {
+  let filter = 'new';
+  mount(body, html`<div class="toolbar"><label class="sr-only" for="sg-st">Mostrar</label>
+    <select class="input" id="sg-st" style="max-width:240px"><option value="new">Novas</option><option value="read">Lidas</option><option value="done">Resolvidas</option><option value="">Todas</option></select></div>
+    <div data-list>${skeletonCards(2)}</div>`);
+  const list = $('[data-list]', body);
+  const load = async () => {
+    try {
+      const rows = await api.adminListSuggestions(filter || null);
+      if (!isCurrent()) return;
+      mount(list, rows.length ? html`<div class="stack">${rows.map((r) => html`<article class="card block sug-item" style="margin:0">
+        <div class="sug-head"><span><span class="pill ${r.kind === 'problema' ? 'danger' : r.kind === 'elogio' ? '' : 'blue'}">${SUG_KIND[r.kind] ?? r.kind}</span> <b>${r.author}</b></span><span class="muted small">${timeAgo(r.created_at)}</span></div>
+        <p>${r.body}</p>
+        <div class="row" style="gap:8px">
+          ${r.status === 'new' ? html`<button class="btn btn-outline btn-sm" type="button" data-id="${r.id}" data-st="read">Marcar como lida</button>` : ''}
+          ${r.status !== 'done' ? html`<button class="btn btn-primary btn-sm" type="button" data-id="${r.id}" data-st="done">${icon('check', { size: 18 })} Resolvida</button>` : html`<button class="btn btn-ghost btn-sm" type="button" data-id="${r.id}" data-st="new">Reabrir</button>`}
+        </div></article>`)}</div>`
+        : emptyState({ iconName: 'message-square', title: 'Nenhuma sugestão aqui', text: 'Quando alguém escrever pela caixa de sugestões do site, aparece nesta lista.' }));
+    } catch (e) { mount(list, errorState(friendlyError(e))); $('[data-retry]', list)?.addEventListener('click', load); }
+  };
+  $('#sg-st', body).addEventListener('change', (e) => { filter = e.target.value; load(); });
+  list.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-st]'); if (!b) return;
+    await withBusy(b, async () => { try { await api.adminSetSuggestion(b.dataset.id, b.dataset.st); load(); } catch (er) { toast(friendlyError(er), 'error'); } });
+  });
+  await load();
+}
+
+
+// ---------------------------------------------------------------------
+// Novidades: todo mundo já segue o administrador; cada novidade vira aviso no sininho
+// ---------------------------------------------------------------------
+async function tabNews(body, ctx, { isCurrent }) {
+  mount(body, html`<form class="card block" data-nf novalidate style="margin-top:0">
+    <h2>${icon('megaphone', { size: 22 })} Postar uma novidade</h2>
+    <p class="muted small" style="margin-top:0">Todo mundo já segue você. Ao postar, a novidade aparece no site e cai no sininho (e no celular, para quem ligou os avisos). Quem preferir pode deixar de seguir.</p>
+    <label class="field"><span class="label">Título</span><input class="input" name="title" maxlength="120" placeholder="Ex.: Chegou o Mural de vagas!"></label>
+    <label class="field"><span class="label">Texto</span><textarea class="input" name="body" rows="4" maxlength="1500" placeholder="Conte a novidade com suas palavras."></textarea></label>
+    <label class="field"><span class="label">Ao tocar, abrir</span>
+      <select class="input" name="link"><option value="">Só a página de novidades</option><option value="#/">Página inicial</option><option value="#/feed">Feed</option><option value="#/enquetes">Enquetes</option><option value="#/mural">Mural</option><option value="#/buscar">Buscar profissionais</option><option value="#/vip">Área VIP</option></select></label>
+    <button class="btn btn-primary btn-block" type="submit">${icon('send', { size: 20 })} Postar e avisar todo mundo</button>
+  </form>
+  <h2 class="section-title" style="margin:20px 0 8px">Novidades já postadas</h2>
+  <div data-nl>${skeletonCards(2)}</div>`);
+  const list = $('[data-nl]', body);
+  const load = async () => {
+    try {
+      const rows = await api.listNews(50);
+      if (!isCurrent()) return;
+      mount(list, rows.length ? html`<div class="stack">${rows.map((n) => html`<article class="card block news-item" style="margin:0">
+        <h3>${n.title}</h3>${n.body ? html`<p>${n.body}</p>` : ''}
+        <div class="row" style="gap:8px;justify-content:space-between"><span class="muted small">${timeAgo(n.created_at)}</span>
+          <button class="btn btn-danger-outline btn-sm" type="button" data-del="${n.id}">${icon('trash-2', { size: 18 })} Apagar</button></div></article>`)}</div>`
+        : html`<p class="muted">Nada postado ainda.</p>`);
+    } catch (e) { mount(list, errorState(friendlyError(e))); }
+  };
+  list.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-del]'); if (!b) return;
+    if (!(await confirmDialog({ title: 'Apagar esta novidade?', message: 'Ela some do site. Os avisos já enviados continuam no sininho.', confirmText: 'Apagar' }))) return;
+    try { await api.adminDeleteNews(b.dataset.del); toast('Novidade apagada.', 'success'); load(); } catch (er) { toast(friendlyError(er), 'error'); }
+  });
+  const f = $('[data-nf]', body);
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = f.title.value.trim();
+    if (title.length < 3) { toast('Escreva um título.', 'error'); f.title.focus(); return; }
+    if (!(await confirmDialog({ title: 'Postar e avisar todo mundo?', message: `“${title}” vai aparecer no site e no sininho de todos os seguidores.`, confirmText: 'Postar' }))) return;
+    await withBusy($('button[type=submit]', f), async () => {
+      try { const n = await api.adminPostNews({ title, body: f.body.value.trim(), link: f.link.value }); toast(`Novidade postada. Aviso enviado para ${n} ${n === 1 ? 'pessoa' : 'pessoas'}.`, 'success'); f.reset(); load(); }
+      catch (er) { toast(friendlyError(er), 'error'); }
+    }, 'Postando…');
+  });
+  await load();
 }

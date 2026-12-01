@@ -70,7 +70,9 @@ export async function homeView({ el, ctx, isCurrent }) {
     </div>
     <div class="container">
       <div data-status></div>
+      <div data-news></div>
       <div data-polls></div>
+      <a class="suggest-strip" href="#/sugestoes" style="margin-bottom:16px">${icon('message-square', { size: 20 })} <span><b>Tem uma ideia?</b> Mande sua sugestão para o administrador.</span> ${icon('chevron-right', { size: 18 })}</a>
       <section class="section" aria-labelledby="h-join">
         <h2 class="sr-only" id="h-join">Participe</h2>
         <div class="join-tiles">
@@ -156,6 +158,7 @@ export async function homeView({ el, ctx, isCurrent }) {
   loadTeaser();
   loadExtras();
   loadPolls();
+  loadNews();
 
   async function loadExtras() {
     let worker = null;
@@ -163,6 +166,15 @@ export async function homeView({ el, ctx, isCurrent }) {
     statusBar($('[data-status]', el), ctx, { worker, isCurrent });
     const w = await api.workerOfWeek();
     if (isCurrent() && w) mount($('[data-week]', el), html`<div class="section">${weekCard(w)}</div>`);
+  }
+
+  async function loadNews() {
+    try {
+      const [n] = await api.listNews(1);
+      if (!isCurrent() || !n || Date.now() - new Date(n.created_at) > 14 * 864e5) return;
+      mount($('[data-news]', el), html`<section class="section"><a class="card block news-item" href="#/novidades" style="margin:0;text-decoration:none;color:inherit">
+        <span class="pill">${icon('megaphone', { size: 14 })} Novidade do administrador</span><h3>${n.title}</h3>${n.body ? html`<p>${n.body.length > 160 ? n.body.slice(0, 160) + '…' : n.body}</p>` : ''}</a></section>`);
+    } catch { /* a página funciona sem as novidades */ }
   }
 
   async function loadPolls() {

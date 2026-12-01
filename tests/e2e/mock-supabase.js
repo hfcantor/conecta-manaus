@@ -27,7 +27,7 @@
       vip_plans: [{ code: 'mensal', name: 'VIP Mensal', price: 14.9, days: 30, active: true }, { code: 'anual', name: 'VIP Anual', price: 149, days: 365, active: true }],
       vip_payments: [], terms_acceptance: [], content_reports: [], user_blocks: [], banned_users: [],
       requests: [], request_replies: [], statuses: [], mural_posts: [], mural_likes: [], mural_comments: [],
-      polls: [], poll_votes: [],
+      polls: [], poll_votes: [], spotlight: [], scheduled: [], suggestions: [], admin_news: [], news_optout: [],
     };
   }
   const load = () => { try { const d = JSON.parse(localStorage.getItem(KEY)); return d ? { ...v2Seed(), ...d } : seed(); } catch { return seed(); } };
@@ -127,6 +127,8 @@
       return { id: m.id, kind: m.kind, community: m.community, body: m.body, photo: m.photo, created_at: m.created_at, author_name: a.name, author_photo: a.photo, author_worker_id: a.worker_id,
         is_mine: m.author_id === uid(), likes_count: db.mural_likes.filter((l) => l.post_id === m.id).length, comments_count: db.mural_comments.filter((c) => c.post_id === m.id).length,
         liked_by_me: db.mural_likes.some((l) => l.post_id === m.id && l.user_id === uid()) }; }),
+    admin_news_public: () => db.admin_news.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link, created_at: n.created_at })),
+    spotlight_public: () => db.spotlight.filter((x) => new Date(x.ends_at) > new Date() && workerOf(x.worker_id)?.status === 'approved').map((x) => ({ worker_id: x.worker_id, blurb: x.blurb, ends_at: x.ends_at })).slice(-1),
     polls_public: () => db.polls.map((p) => ({ id: p.id, question: p.question, community: p.community, created_at: p.created_at, closes_at: p.closes_at,
       is_open: !p.closed && (!p.closes_at || new Date(p.closes_at) > new Date()),
       total_votes: db.poll_votes.filter((v) => v.poll_id === p.id).length,
@@ -270,6 +272,53 @@
       db.polls.push(p);
       if (a.p_notify) db.users.forEach((u) => notify(u.id, 'broadcast', 'Nova enquete: sua opinião conta!', p.question, '#/enquetes'));
       save(); return p.id;
+    },
+    admin_set_spotlight(a) {
+      if (!isAdmin()) return null;
+      const w = workerOf(a.p_worker); if (!w || w.status !== 'approved') throw err('Escolha um profissional aprovado.', 'P0001');
+      db.spotlight.forEach((x) => { if (new Date(x.ends_at) > new Date()) x.ends_at = now(); });
+      const row = { id: uuid(), worker_id: w.id, blurb: String(a.p_blurb).trim(), ends_at: new Date(Date.now() + a.p_days * 864e5).toISOString() };
+      db.spotlight.push(row);
+      if (a.p_notify) db.users.forEach((u) => notify(u.id, 'broadcast', 'Profissional da semana: ' + w.full_name, row.blurb, '#/profissional/' + w.id));
+      save(); return row.id;
+    },
+    admin_clear_spotlight() { if (isAdmin()) { db.spotlight.forEach((x) => { x.ends_at = now(); }); save(); } return null; },
+    admin_schedule_broadcast(a) {
+      if (!isAdmin()) return null;
+      if (new Date(a.p_send_at) < new Date()) throw err('Escolha um horário no futuro.', 'P0001');
+      const r = { id: uuid(), title: a.p_title, body: a.p_body, link: a.p_link, audience: a.p_audience, send_at: a.p_send_at, sent_at: null, sent_count: null, created_at: now() };
+      db.scheduled.push(r); save(); return r.id;
+    },
+    admin_list_scheduled() { return isAdmin() ? db.scheduled : []; },
+    admin_cancel_scheduled(a) { if (isAdmin()) { db.scheduled = db.scheduled.filter((x) => x.id !== a.p_id || x.sent_at); save(); } return null; },
+    send_suggestion(a) {
+      if (!uid()) throw err('Entre na sua conta para enviar.', 'P0001');
+      if (String(a.p_body || '').trim().length < 5) throw err('Escreva um pouco mais.', 'P0001');
+      const r = { id: uuid(), user_id: uid(), kind: a.p_kind, body: String(a.p_body).trim(), status: 'new', created_at: now() };
+      db.suggestions.push(r); save(); return r.id;
+    },
+    admin_list_suggestions(a) { return isAdmin() ? db.suggestions.filter((x) => !a.p_status || x.status === a.p_status).map((x) => ({ ...x, author: person(x.user_id).name || 'Anônimo' })) : []; },
+    admin_set_suggestion(a) { if (isAdmin()) { const r = db.suggestions.find((x) => x.id === a.p_id); if (r) { r.status = a.p_status; save(); } } return null; },
+    admin_engagement() {
+      if (!isAdmin()) return null;
+      return { polls_open: db.polls.filter((x) => !x.closed).length, votes_7d: db.poll_votes.length, votes_total: db.poll_votes.length,
+        suggestions_new: db.suggestions.filter((x) => x.status === 'new').length, signups_7d: db.users.length, signups_prev_7d: 0,
+        scheduled_pending: db.scheduled.filter((x) => !x.sent_at).length, spotlight_worker: null };
+    },
+    admin_post_news(a) {
+      if (!isAdmin()) return null;
+      if (String(a.p_title || '').trim().length < 3) throw err('Escreva um título.', 'P0001');
+      db.admin_news.push({ id: uuid(), title: String(a.p_title).trim(), body: String(a.p_body || '').trim(), link: a.p_link || null, created_at: now() });
+      let n = 0; db.users.forEach((u) => { if (!db.news_optout.some((o) => o.user_id === u.id)) { notify(u.id, 'news', a.p_title, a.p_body || 'Toque para ver a novidade.', '#/novidades'); n++; } });
+      save(); return n;
+    },
+    admin_delete_news(a) { if (isAdmin()) { db.admin_news = db.admin_news.filter((x) => x.id !== a.p_id); save(); } return null; },
+    my_news_follow() { return !!uid() && !db.news_optout.some((o) => o.user_id === uid()); },
+    set_news_follow(a) {
+      if (!uid()) throw err('Entre na sua conta.', 'P0001');
+      db.news_optout = db.news_optout.filter((o) => o.user_id !== uid());
+      if (!a.p_follow) db.news_optout.push({ user_id: uid() });
+      save(); return !!a.p_follow;
     },
     admin_broadcast(a) {
       if (!isAdmin()) throw err('Acesso negado.', '42501');

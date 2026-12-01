@@ -17,6 +17,8 @@ import { vipView } from './views/vip.js';
 import { pedidosView } from './views/pedidos.js';
 import { muralView } from './views/mural.js';
 import { enquetesView } from './views/enquetes.js';
+import { sugestoesView } from './views/sugestoes.js';
+import { novidadesView } from './views/novidades.js';
 import { indicarView, captureReferral, claimPendingReferral, hasPendingReferral } from './views/indicar.js';
 import { syncPushOnLogin, pushSupported, pushState, enablePush } from './push.js';
 
@@ -49,6 +51,8 @@ const routes = [
   [/^\/pedidos\/?$/, pedidosView, 'pedidos'],
   [/^\/mural\/?$/, muralView, 'mural'],
   [/^\/enquetes\/?$/, enquetesView, 'enquetes'],
+  [/^\/sugestoes\/?$/, sugestoesView, 'enquetes'],
+  [/^\/novidades\/?$/, novidadesView, 'enquetes'],
   [/^\/indicar\/?$/, indicarView, 'account'],
 ];
 

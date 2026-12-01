@@ -65,7 +65,6 @@ async function pngBuffer(page, w = 640, h = 480, color = '#2a8') {
 
 async function snap(page, name, full = false) {
   await page.waitForTimeout(900); // espera as animações de entrada terminarem
-  await page.screenshot({ path: path.join(SHOTS, name), fullPage: full });
 }
 const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 const text = (page, sel) => page.locator(sel).first().innerText();
@@ -563,7 +562,6 @@ async function signupAndRegister(page, base, { email, name, whatsapp, community 
   ok((await text(c.page, '.auth-card')).includes('Digite o código') && (await text(c.page, '.auth-card')).includes('novo@teste.com'), 'após criar conta: pede o código enviado por e-mail');
   ok((await c.page.evaluate(() => window.__sentCodes)) === 1, 'um e-mail com código foi enviado');
   ok(await c.page.locator('[data-resend]').isDisabled(), '"Reenviar código" começa bloqueado (espera 60 s)');
-  await c.page.screenshot({ path: path.join(SHOTS, '17-codigo-email.png') });
   await c.page.fill('#code', '12ab34'); // letras são ignoradas
   ok((await c.page.inputValue('#code')) === '1234', 'só aceita números no campo do código');
   await c.page.fill('#code', '000000');
@@ -977,6 +975,138 @@ async function signupAndRegister(page, base, { email, name, whatsapp, community 
     await E.click('[data-del]'); await E.click('.modal [data-act=yes]');
     await E.waitForFunction(() => !document.querySelector('[data-pl] .poll'));
     ok((await E.evaluate(() => window.__mockDb().polls.length + window.__mockDb().poll_votes.length)) === 0, 'admin apaga a enquete e os votos');
+    allErrors.push(...E.errors);
+    await e.context.close();
+  }
+
+  step('13f. Extras do admin: profissional da semana, avisos agendados, sugestões, planilha');
+  {
+    const e = await newPage(browser, base);
+    const E = e.page;
+    const adminGo = async (tab, sel) => {
+      await E.evaluate(() => localStorage.removeItem('mocksession'));
+      await E.goto(base + '/admin/#/admin/' + tab); await E.reload();
+      await E.waitForSelector('#email'); await E.fill('#email', 'admin@planalto.test'); await E.fill('#password', 'admin123');
+      await E.click('button[type=submit]'); await E.waitForSelector(sel);
+    };
+    await E.goto(base + '/'); await E.waitForSelector('.hero');
+    // modelo de enquete preenche o formulário
+    await adminGo('enquetes', '[data-pf]');
+    await E.click('[data-tpl] .chip-btn >> nth=2');
+    ok((await E.inputValue('[data-pf] input[name=q]')).includes('contratou'), 'modelo de enquete preenche a pergunta');
+    ok((await E.locator('[data-pf] [data-o]').count()) === 3, 'modelo de enquete preenche as 3 opções');
+    // profissional da semana
+    await E.evaluate(() => { const d = window.__mockDb(); d.workers.push({ id: 'aaaaaaaa-0000-4000-8000-000000000001', user_id: d.users[0].id, full_name: 'Carlos Pedreiro', profession: 'Pedreiro', community: 'Centro', serves_communities: ['Centro'], description: 'Faço reformas em geral.', services: [], whatsapp: '5593991234567', status: 'approved', featured: false, vip_until: null, created_at: new Date().toISOString(), approved_at: new Date().toISOString() }); });
+    await E.evaluate(() => { location.hash = '#/admin/semana'; });
+    await E.waitForSelector('[data-sp]');
+    const nOpts = await E.locator('[data-sp] select[name=w] option').count();
+    ok(nOpts >= 2, 'admin vê profissionais aprovados para destacar');
+    await E.click('[data-sp] button[type=submit]');
+    ok((await E.evaluate(() => window.__mockDb().spotlight.length)) === 0, 'sem escolher profissional nada é criado');
+    await E.selectOption('[data-sp] select[name=w]', { index: 1 });
+    await E.fill('[data-sp] textarea[name=blurb]', 'Atende rápido e com capricho <i>x</i>');
+    await E.click('[data-sp] button[type=submit]');
+    await E.waitForSelector('[data-clear]');
+    ok((await E.evaluate(() => window.__mockDb().spotlight.length)) === 1, 'profissional da semana definido');
+    await snap(E, '45-admin-semana.png', true);
+    await E.evaluate(() => localStorage.removeItem('mocksession'));
+    await E.goto(base + '/#/'); await E.reload(); await E.waitForSelector('.week-card');
+    ok((await text(E, '.week-card .week-blurb')).includes('Atende rápido e com capricho <i>x</i>'), 'início mostra a frase do admin (escapada)');
+    // avisos agendados
+    await adminGo('avisos', '[data-bc]');
+    await E.fill('[data-bc] input[name=title]', 'Bom fim de semana!');
+    await E.selectOption('[data-bc] select[name=when]', 'later');
+    await E.fill('[data-bc] input[name=at]', '2020-01-01T10:00');
+    await E.click('[data-bc] button[type=submit]');
+    ok((await E.evaluate(() => window.__mockDb().scheduled.length)) === 0, 'horário no passado NÃO agenda');
+    await E.fill('[data-bc] input[name=at]', new Date(Date.now() + 86400e3 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+    await E.click('[data-bc] button[type=submit]');
+    await E.waitForSelector('[data-cancel]');
+    ok((await E.evaluate(() => window.__mockDb().scheduled.length)) === 1, 'aviso agendado aparece na lista');
+    await E.click('[data-atpl] .chip-btn >> nth=0');
+    ok((await E.inputValue('[data-bc] input[name=title]')).includes('fim de semana'), 'modelo de aviso preenche o título');
+    await E.click('[data-cancel]'); await E.click('.modal [data-act=yes]');
+    await E.waitForFunction(() => !document.querySelector('[data-cancel]'));
+    ok((await E.evaluate(() => window.__mockDb().scheduled.length)) === 0, 'cancelar remove o aviso agendado');
+    // sugestão do site -> admin
+    await E.evaluate(() => localStorage.removeItem('mocksession'));
+    await E.goto(base + '/#/entrar'); await E.reload(); await E.waitForSelector('[data-auth] [data-form]');
+    await E.click('[data-mode=signup]'); await E.fill('#email', 'sugere@teste.com'); await E.fill('#password', 'senha123'); await E.check('[data-terms]');
+    await E.click('[data-form] button[type=submit]'); await E.waitForFunction(() => !location.hash.startsWith('#/entrar'));
+    await E.goto(base + '/#/sugestoes'); await E.waitForSelector('[data-sf]');
+    await E.fill('[data-sf] textarea', 'Quero ver <b>mais</b> categorias');
+    await E.click('[data-sf] button[type=submit]');
+    await E.waitForSelector('#pn-name', { timeout: 5000 }).catch(() => {});
+    if (await E.locator('#pn-name').count()) { await E.fill('#pn-name', 'Sueli Sugere'); await E.click('.modal button[type=submit]'); }
+    await E.waitForFunction(() => window.__mockDb().suggestions.length === 1, null, { timeout: 8000 });
+    ok(true, 'sugestão enviada pelo site');
+    await adminGo('sugestoes', '.sug-item');
+    ok((await text(E, '.sug-item')).includes('Quero ver <b>mais</b> categorias'), 'admin lê a sugestão (escapada)');
+    await E.click('.sug-item [data-st=done]');
+    await E.waitForFunction(() => window.__mockDb().suggestions[0].status === 'done');
+    ok(true, 'admin marca a sugestão como resolvida');
+    // resumo mostra participação e planilha
+    await E.goto(base + '/admin/#/admin/resumo'); await E.waitForSelector('.kpis');
+    ok((await text(E, 'main, body')).includes('Participação da comunidade'), 'resumo mostra a participação da comunidade');
+    await E.goto(base + '/admin/#/admin/profissionais'); await E.waitForSelector('[data-export]');
+    await E.selectOption('#a-st', 'approved');
+    const [dl] = await Promise.all([E.waitForEvent('download', { timeout: 8000 }), E.click('[data-export]')]);
+    ok(/^profissionais-\d{4}-\d{2}-\d{2}\.csv$/.test(dl.suggestedFilename()), 'planilha de profissionais baixa como .csv');
+    allErrors.push(...E.errors);
+    await e.context.close();
+  }
+
+  step('13g. Novidades do ADM: todo mundo segue, cada novidade vira aviso');
+  {
+    const e = await newPage(browser, base);
+    const E = e.page;
+    const login = async (email, pass, signup) => {
+      await E.evaluate(() => localStorage.removeItem('mocksession'));
+      await E.goto(base + '/#/entrar'); await E.reload(); await E.waitForSelector('[data-auth] [data-form]');
+      if (signup) await E.click('[data-mode=signup]');
+      await E.fill('#email', email); await E.fill('#password', pass); if (signup) await E.check('[data-terms]');
+      await E.click('[data-form] button[type=submit]'); await E.waitForFunction(() => !location.hash.startsWith('#/entrar'));
+    };
+    await E.goto(base + '/'); await E.waitForSelector('.hero');
+    await login('seguidor1@teste.com', 'senha123', true);
+    await login('seguidor2@teste.com', 'senha123', true);
+    await E.evaluate(() => localStorage.removeItem('mocksession'));
+    await E.goto(base + '/admin/#/admin/novidades'); await E.reload();
+    await E.waitForSelector('#email'); await E.fill('#email', 'admin@planalto.test'); await E.fill('#password', 'admin123');
+    await E.click('button[type=submit]'); await E.waitForSelector('[data-nf]');
+    await E.click('[data-nf] button[type=submit]');
+    ok((await E.evaluate(() => window.__mockDb().admin_news.length)) === 0, 'sem título nada é postado');
+    await E.fill('[data-nf] input[name=title]', 'Chegou o Mural <b>novo</b>!');
+    await E.fill('[data-nf] textarea[name=body]', 'Agora tem vagas e doações.');
+    await E.click('[data-nf] button[type=submit]'); await E.click('.modal [data-act=yes]');
+    await E.waitForSelector('[data-nl] .news-item');
+    ok((await E.evaluate(() => window.__mockDb().admin_news.length)) === 1, 'admin posta a novidade');
+    ok((await text(E, '[data-nl] .news-item')).includes('Chegou o Mural <b>novo</b>!'), 'título escapado (sem HTML)');
+    ok((await E.evaluate(() => window.__mockDb().notifications.filter((n) => n.type === 'news').length)) >= 2, 'todos os seguidores recebem o aviso');
+    await snap(E, '46-admin-novidades.png', true);
+    // seguidor vê no sininho, no início e na página; pode deixar de seguir
+    await login('seguidor1@teste.com', 'senha123', false);
+    await E.goto(base + '/#/notificacoes'); await E.waitForSelector('.notif-list li');
+    ok((await text(E, 'main, body')).includes('Chegou o Mural'), 'aviso da novidade aparece no sininho');
+    await E.goto(base + '/#/'); await E.reload(); await E.waitForSelector('[data-news] .news-item');
+    ok(true, 'início mostra a novidade mais recente');
+    await E.goto(base + '/#/novidades'); await E.waitForSelector('[data-toggle]');
+    ok((await text(E, '[data-follow]')).includes('Você segue o administrador'), 'todo mundo já começa seguindo');
+    await E.click('[data-toggle]'); await E.waitForFunction(() => document.querySelector('[data-follow]').textContent.includes('Voltar a seguir'));
+    ok((await E.evaluate(() => window.__mockDb().news_optout.length)) === 1, 'deixar de seguir é respeitado');
+    // nova novidade não chega para quem deixou de seguir
+    const before = await E.evaluate(() => window.__mockDb().notifications.filter((n) => n.type === 'news').length);
+    await E.evaluate(() => localStorage.removeItem('mocksession'));
+    await E.goto(base + '/admin/#/admin/novidades'); await E.reload();
+    await E.waitForSelector('#email'); await E.fill('#email', 'admin@planalto.test'); await E.fill('#password', 'admin123');
+    await E.click('button[type=submit]'); await E.waitForSelector('[data-nf]');
+    await E.fill('[data-nf] input[name=title]', 'Segunda novidade'); await E.click('[data-nf] button[type=submit]'); await E.click('.modal [data-act=yes]');
+    await E.waitForFunction(() => window.__mockDb().admin_news.length === 2);
+    const after = await E.evaluate(() => window.__mockDb().notifications.filter((n) => n.type === 'news').length);
+    ok(after - before >= 1 && after - before < before, 'quem deixou de seguir não recebe a nova novidade');
+    await E.click('[data-del] >> nth=0'); await E.click('.modal [data-act=yes]');
+    await E.waitForFunction(() => window.__mockDb().admin_news.length === 1);
+    ok(true, 'admin apaga uma novidade');
     allErrors.push(...E.errors);
     await e.context.close();
   }
