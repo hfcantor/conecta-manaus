@@ -2,7 +2,7 @@
 // cartão de publicação, comentários e "precisa entrar / precisa de nome".
 import { html, icon, avatar, mount, $, $$, toast, withBusy, openModal, confirmDialog } from './ui.js';
 import * as api from './api.js';
-import { friendlyError, timeAgo, firstName } from './utils.js';
+import { friendlyError, timeAgo, firstName, VIDEO_PROVIDERS, videoEmbedUrl, videoWatchUrl } from './utils.js';
 
 // ---------------------------------------------------------------------
 // Estrelas e selos
@@ -78,6 +78,44 @@ export async function ensureName(ctx) {
 // ---------------------------------------------------------------------
 // Publicações
 // ---------------------------------------------------------------------
+/** Capa do vídeo: nada da plataforma é carregado até a pessoa tocar em "Assistir". */
+function videoBlock(p) {
+  const name = VIDEO_PROVIDERS[p.video_provider] ?? 'Vídeo';
+  return html`<div class="post-video v-${p.video_provider}" data-video data-provider="${p.video_provider}" data-ref="${p.video_ref}">
+    <button type="button" class="video-play" data-video-play aria-label="Assistir vídeo do ${name}">
+      ${icon('circle-play', { size: 64 })}<b>Assistir vídeo</b><small>${name}</small></button></div>`;
+}
+
+/** Troca a capa pelo player oficial da plataforma. */
+export function loadVideo(box, { autoplay = false } = {}) {
+  if (!box || box.classList.contains('playing')) return;
+  const provider = box.dataset.provider, ref = box.dataset.ref;
+  const src = videoEmbedUrl(provider, ref, { autoplay });
+  if (!src) return;
+  box._facade = box.innerHTML;
+  const f = document.createElement('iframe');
+  f.src = src;
+  f.title = 'Vídeo do ' + (VIDEO_PROVIDERS[provider] ?? 'vídeo');
+  f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+  f.allowFullscreen = true;
+  f.loading = 'lazy';
+  f.referrerPolicy = 'strict-origin-when-cross-origin';
+  f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox');
+  const a = document.createElement('a');
+  a.className = 'video-open'; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  a.href = videoWatchUrl(provider, ref);
+  a.textContent = 'Abrir no ' + (VIDEO_PROVIDERS[provider] ?? 'site');
+  box.replaceChildren(f, a);
+  box.classList.add('playing');
+}
+
+/** Volta para a capa (para o som e libera memória). */
+export function unloadVideo(box) {
+  if (!box || !box.classList.contains('playing')) return;
+  box.innerHTML = box._facade ?? '';
+  box.classList.remove('playing');
+}
+
 export function postCard(p, { full = false } = {}) {
   const photos = (p.photos ?? []).map((x) => api.photoUrl(x));
   return html`<article class="card post ${p.vip_boost ? 'is-vip' : ''}" data-post="${p.id}">
@@ -94,6 +132,7 @@ export function postCard(p, { full = false } = {}) {
     ${p.body ? html`<p class="post-body ${full ? '' : 'clamp'}">${p.body}</p>` : ''}
     ${photos.length ? html`<div class="post-photos n${Math.min(photos.length, 4)}">${photos.map((u, i) =>
       html`<button type="button" data-post-photo="${i}" aria-label="Ampliar foto ${i + 1}"><img src="${u}" alt="Foto da publicação de ${p.worker_name}" loading="lazy" decoding="async"></button>`)}</div>` : ''}
+    ${p.video_ref ? videoBlock(p) : ''}
     <footer class="post-actions">
       <button type="button" class="act ${p.liked_by_me ? 'on' : ''}" data-like aria-pressed="${String(!!p.liked_by_me)}">
         ${icon('heart', { size: 20 })} <span data-like-n>${p.likes_count || ''}</span> Curtir</button>
@@ -114,6 +153,9 @@ export function bindPosts(root, ctx, posts, { onDeleted, openLightbox } = {}) {
   root.addEventListener('click', async (e) => {
     const card = e.target.closest('[data-post]'); if (!card) return;
     const p = root._posts[card.dataset.post]; if (!p) return;
+
+    const vplay = e.target.closest('[data-video-play]');
+    if (vplay) { loadVideo(vplay.closest('[data-video]'), { autoplay: true }); return; }
 
     const photoBtn = e.target.closest('[data-post-photo]');
     if (photoBtn && openLightbox) { openLightbox((p.photos ?? []).map((x) => api.photoUrl(x)), Number(photoBtn.dataset.postPhoto)); return; }

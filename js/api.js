@@ -350,14 +350,21 @@ export function viewPosts(ids) {
   try { sessionStorage.setItem('pc.viewed', JSON.stringify(seen.concat(fresh).slice(-500))); } catch { /* ok */ }
   try { Promise.resolve(sb.rpc('view_posts', { p_ids: fresh })).catch(() => {}); } catch { /* nunca quebra a tela */ }
 }
+/** Publicações com vídeo (tela #/videos): VIPs recentes primeiro, depois as mais novas. */
+export async function listVideoPosts({ offset = 0, limit = 8 } = {}) {
+  const q = sb.from('posts_public').select('*').not('video_ref', 'is', null)
+    .order('vip_boost', { ascending: false }).order('created_at', { ascending: false })
+    .range(offset, offset + limit - 1);
+  return check(await q) ?? [];
+}
 export async function getPost(id) {
   return check(await sb.from('posts_public').select('*').eq('id', id).maybeSingle());
 }
-export async function createPost({ ownerId, workerId, body, blobs = [] }) {
+export async function createPost({ ownerId, workerId, body, blobs = [], video = null }) {
   const paths = [];
   try {
     for (const b of blobs.slice(0, 4)) paths.push(await uploadBlob(ownerId, b, 'post'));
-    return check(await sb.from('posts').insert({ worker_id: workerId, body: body.trim(), photos: paths }).select().single());
+    return check(await sb.from('posts').insert({ worker_id: workerId, body: body.trim(), photos: paths, video_provider: video?.provider ?? null, video_ref: video?.ref ?? null }).select().single());
   } catch (e) { await removePaths(paths); throw e; }
 }
 export async function deletePost(post) {

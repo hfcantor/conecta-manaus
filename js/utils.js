@@ -283,3 +283,76 @@ export function uid() {
   if (globalThis.crypto?.randomUUID) return crypto.randomUUID();
   return 'id-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
+
+// ---------------------------------------------------------------------
+// Vídeos curtos por link (YouTube Shorts, Reels, TikTok, Facebook)
+// O vídeo não é guardado no app: só o tipo e o código, e toca o player oficial.
+// ---------------------------------------------------------------------
+export const VIDEO_PROVIDERS = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook' };
+
+/** Lê um link e devolve { provider, ref } — ou null se não for um vídeo aceito. */
+export function parseVideoLink(input) {
+  let raw = String(input ?? '').trim();
+  if (!raw || /\s/.test(raw)) return null;
+  if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
+  let u; try { u = new URL(raw); } catch { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  const host = u.hostname.toLowerCase().replace(/^(www\.|m\.|web\.|mobile\.|music\.)/, '');
+  const path = u.pathname;
+  let m;
+  if (host === 'youtu.be') {
+    m = path.match(/^\/([A-Za-z0-9_-]{11})\/?$/);
+    return m ? { provider: 'youtube', ref: m[1] } : null;
+  }
+  if (host === 'youtube.com') {
+    m = path.match(/^\/(?:shorts|embed|live)\/([A-Za-z0-9_-]{11})(?:[/?]|$)/);
+    if (m) return { provider: 'youtube', ref: m[1] };
+    const v = u.searchParams.get('v');
+    if (path === '/watch' && v && /^[A-Za-z0-9_-]{11}$/.test(v)) return { provider: 'youtube', ref: v };
+    return null;
+  }
+  if (host === 'tiktok.com') {
+    m = path.match(/\/video\/(\d{8,25})(?:[/?]|$)/);
+    return m ? { provider: 'tiktok', ref: m[1] } : null;
+  }
+  if (host === 'instagram.com') {
+    m = path.match(/^\/(?:[A-Za-z0-9_.]+\/)?(?:reels?|p|tv)\/([A-Za-z0-9_-]{5,20})(?:[/?]|$)/);
+    return m ? { provider: 'instagram', ref: m[1] } : null;
+  }
+  if (host === 'facebook.com') {
+    m = path.match(/^\/reel\/(\d{6,25})(?:[/?]|$)/);
+    if (m) return { provider: 'facebook', ref: `https://www.facebook.com/reel/${m[1]}` };
+    m = path.match(/^\/(?:[A-Za-z0-9_.-]+\/)?videos\/(?:[A-Za-z0-9_.-]+\/)?(\d{6,25})(?:[/?]|$)/);
+    if (m) return { provider: 'facebook', ref: `https://www.facebook.com/watch/?v=${m[1]}` };
+    const v = u.searchParams.get('v');
+    if (/^\/watch\/?$/.test(path) && v && /^\d{6,25}$/.test(v)) return { provider: 'facebook', ref: `https://www.facebook.com/watch/?v=${v}` };
+    return null;
+  }
+  return null;
+}
+
+/** Mensagem de ajuda quando o link não é aceito. */
+export function videoLinkHelp(input) {
+  const s = String(input ?? '').toLowerCase();
+  if (/vm\.tiktok|vt\.tiktok|fb\.watch|\/share\/|instagr\.am|youtube\.com\/@|\/channel\//.test(s))
+    return 'Esse é um link curto ou de perfil. Abra o vídeo no navegador e copie o endereço completo da barra.';
+  return 'Não reconheci esse link. Use o link de um vídeo do YouTube (Shorts), Instagram (Reels), TikTok ou Facebook.';
+}
+
+/** Endereço do player oficial para embutir. */
+export function videoEmbedUrl(provider, ref, { autoplay = false } = {}) {
+  if (provider === 'youtube') return `https://www.youtube-nocookie.com/embed/${ref}?playsinline=1&rel=0&modestbranding=1${autoplay ? '&autoplay=1&mute=1' : ''}`;
+  if (provider === 'tiktok') return `https://www.tiktok.com/embed/v2/${ref}`;
+  if (provider === 'instagram') return `https://www.instagram.com/reel/${ref}/embed/`;
+  if (provider === 'facebook') return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(ref)}&show_text=false&width=360`;
+  return '';
+}
+
+/** Endereço para abrir o vídeo na própria plataforma. */
+export function videoWatchUrl(provider, ref) {
+  if (provider === 'youtube') return `https://www.youtube.com/shorts/${ref}`;
+  if (provider === 'tiktok') return `https://www.tiktok.com/@_/video/${ref}`;
+  if (provider === 'instagram') return `https://www.instagram.com/reel/${ref}/`;
+  if (provider === 'facebook') return ref;
+  return '#';
+}

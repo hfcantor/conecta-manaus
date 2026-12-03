@@ -3607,3 +3607,60 @@ grant select on public.admin_news_public to anon, authenticated;
 revoke all on function public.admin_post_news(text, text, text), public.admin_delete_news(uuid), public.set_news_follow(boolean), public.my_news_follow() from public, anon, authenticated;
 grant execute on function public.admin_post_news(text, text, text), public.admin_delete_news(uuid), public.set_news_follow(boolean), public.my_news_follow() to authenticated;
 grant execute on function public.my_news_follow() to anon;
+
+-- Vídeos curtos por link
+
+-- =====================================================================
+-- VÍDEOS CURTOS POR LINK (YouTube Shorts, Reels, TikTok, Facebook)
+-- O vídeo NÃO é guardado aqui: só o tipo e o identificador, e o app toca o
+-- player oficial da plataforma. Nada ocupa o armazenamento do Supabase.
+-- =====================================================================
+alter table public.posts add column if not exists video_provider text;
+alter table public.posts add column if not exists video_ref text;
+alter table public.posts drop constraint if exists posts_video_chk;
+alter table public.posts add constraint posts_video_chk check (
+  (video_provider is null and video_ref is null)
+  or (video_provider = 'youtube'   and video_ref ~ '^[A-Za-z0-9_-]{11}$')
+  or (video_provider = 'tiktok'    and video_ref ~ '^[0-9]{8,25}$')
+  or (video_provider = 'instagram' and video_ref ~ '^[A-Za-z0-9_-]{5,20}$')
+  or (video_provider = 'facebook'  and char_length(video_ref) <= 300
+      and video_ref ~ '^https://(www\.|web\.|m\.)?facebook\.com/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$')
+);
+-- uma publicação pode ser só um vídeo (sem texto e sem foto)
+alter table public.posts drop constraint if exists posts_check;
+alter table public.posts drop constraint if exists posts_content_chk;
+alter table public.posts add constraint posts_content_chk check (
+  char_length(trim(body)) > 0 or cardinality(photos) > 0 or video_ref is not null);
+create index if not exists posts_video_idx on public.posts (created_at desc) where video_ref is not null;
+
+-- novas colunas entram no FIM da view (regra do Postgres para "create or replace view")
+create or replace view public.posts_public as
+select po.id, po.worker_id, po.body, po.photos, po.created_at,
+       w.full_name as worker_name, w.photo_path as worker_photo, w.profession as worker_profession,
+       w.community as worker_community, coalesce(w.vip_until > now(), false) as worker_vip,
+       (select count(*)::int from public.post_likes l where l.post_id = po.id) as likes_count,
+       (select count(*)::int from public.post_comments c where c.post_id = po.id) as comments_count,
+       exists (select 1 from public.post_likes l where l.post_id = po.id and l.user_id = auth.uid()) as liked_by_me,
+       (po.author_id = auth.uid()) as is_mine,
+       exists (select 1 from public.follows f where f.worker_id = po.worker_id and f.follower_id = auth.uid()) as following_author,
+       po.views as views_count,
+       (coalesce(w.vip_until > now(), false) and po.created_at > now() - interval '7 days') as vip_boost,
+       po.video_provider, po.video_ref
+from public.posts po
+join public.workers w on w.id = po.worker_id and w.status = 'approved'
+where not exists (select 1 from public.user_blocks ub where ub.blocker_id = auth.uid() and ub.blocked_id = po.author_id);
+
+-- recria a função da ordem "Aleatórias" para acompanhar as colunas novas
+create or replace function public.feed_random(p_seed text, p_limit int default 15, p_offset int default 0, p_workers uuid[] default null)
+returns setof public.posts_public
+language sql stable set search_path = public as $$
+  select * from public.posts_public p
+  where p_workers is null or p.worker_id = any (p_workers)
+  order by p.vip_boost desc,
+           (('x' || substr(md5(p.id::text || coalesce(p_seed, '')), 1, 8))::bit(32)::bigint / 4294967295.0)
+             + exp(-extract(epoch from (now() - p.created_at)) / 604800.0) desc,
+           p.created_at desc
+  limit least(greatest(coalesce(p_limit, 15), 1), 50) offset greatest(coalesce(p_offset, 0), 0);
+$$;
+revoke all on function public.feed_random(text, int, int, uuid[]) from public, anon, authenticated;
+grant execute on function public.feed_random(text, int, int, uuid[]) to anon, authenticated;

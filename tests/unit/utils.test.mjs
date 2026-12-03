@@ -55,3 +55,17 @@ test('texto', () => {
   assert.match(friendlyError(new Error('Invalid login credentials')), /incorretos/);
   assert.match(friendlyError(new TypeError('Failed to fetch')), /conexão/);
 });
+
+import { parseVideoLink as __pvl } from '../../js/utils.js';
+import { test as __t } from 'node:test';
+import __a from 'node:assert/strict';
+__t('parseVideoLink reconhece links de vídeo', () => {
+  __a.deepEqual(__pvl('https://www.youtube.com/shorts/abcdefghijk'), { provider: 'youtube', ref: 'abcdefghijk' });
+  __a.deepEqual(__pvl('https://youtu.be/abcdefghijk?si=x'), { provider: 'youtube', ref: 'abcdefghijk' });
+  __a.deepEqual(__pvl('https://www.tiktok.com/@a/video/7234567890123456789'), { provider: 'tiktok', ref: '7234567890123456789' });
+  __a.deepEqual(__pvl('https://www.instagram.com/reel/Cabc123xyz/?igsh=1'), { provider: 'instagram', ref: 'Cabc123xyz' });
+  __a.equal(__pvl('https://www.facebook.com/reel/123456789012').provider, 'facebook');
+  __a.equal(__pvl('https://vm.tiktok.com/abc/'), null);
+  __a.equal(__pvl('https://evil.com/shorts/abcdefghijk'), null);
+  __a.equal(__pvl('javascript:alert(1)'), null);
+});

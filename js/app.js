@@ -11,6 +11,7 @@ import { loginView, resetPasswordView } from './views/auth.js';
 import { accountView } from './views/account.js';
 
 import { feedView, postView } from './views/feed.js';
+import { videosView } from './views/videos.js';
 import { messagesView } from './views/messages.js';
 import { notificationsView } from './views/notifications.js';
 import { vipView } from './views/vip.js';
@@ -44,6 +45,7 @@ const routes = [
   [/^\/minha-conta\/?$/, accountView, 'account'],
   [/^\/admin(?:\/(.*))?$/, adminMovedView, 'account'],
   [/^\/feed\/?$/, feedView, 'feed'],
+  [/^\/videos\/?$/, videosView, 'feed'],
   [/^\/post\/([0-9a-f-]{36})\/?$/i, postView, 'feed'],
   [/^\/mensagens(?:\/([0-9a-f-]{36}))?\/?$/i, messagesView, 'messages'],
   [/^\/notificacoes\/?$/, notificationsView, 'account'],

@@ -898,3 +898,19 @@ textarea.input { min-height: 120px; resize: vertical; }
 /* CAPTCHA (Turnstile) */
 .captcha-box{display:flex;justify-content:center;min-height:0;margin:0 0 10px}
 .captcha-box:empty{margin:0}
+
+/* Vídeos curtos por link */
+.post-video { position: relative; margin-top: 10px; aspect-ratio: 9 / 16; max-height: 70vh; width: min(100%, 360px); margin-inline: auto; border-radius: 14px; overflow: hidden; background: #111; }
+.post-video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.video-play { position: absolute; inset: 0; width: 100%; border: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: #fff; background: linear-gradient(160deg, #1f2a37, #0b1118); font: inherit; }
+.video-play b { font-size: 1.05rem; }
+.video-play small { opacity: .75; }
+.v-youtube .video-play { background: linear-gradient(160deg, #7a1212, #1a0707); }
+.v-tiktok .video-play { background: linear-gradient(160deg, #0f3d44, #0a0a0a); }
+.v-instagram .video-play { background: linear-gradient(160deg, #7b2a68, #2a1030); }
+.v-facebook .video-play { background: linear-gradient(160deg, #1b3f8f, #0b1530); }
+.video-open { position: absolute; left: 8px; bottom: 8px; z-index: 2; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.65); color: #fff; font-size: .8rem; text-decoration: none; }
+.composer-video { margin-top: 8px; display: grid; gap: 4px; }
+.video-snap { display: grid; gap: 18px; }
+.video-item { scroll-snap-align: start; }
+@media (min-width: 700px) { .video-snap { max-width: 420px; margin-inline: auto; } }

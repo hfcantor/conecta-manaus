@@ -4,7 +4,7 @@ import * as api from '../api.js';
 import { postCard, bindPosts, ensureTerms } from '../social.js';
 import { statusBar } from '../status.js';
 import { openLightbox } from './profile.js';
-import { compressImage, friendlyError, IMAGE_TYPES } from '../utils.js';
+import { compressImage, friendlyError, IMAGE_TYPES, parseVideoLink, videoLinkHelp, VIDEO_PROVIDERS } from '../utils.js';
 
 const PAGE = 15;
 const SORTS = [['aleatorias', 'Aleatórias', 'sparkles'], ['recentes', 'Recentes', 'clock'], ['vistos', 'Mais vistos', 'eye'], ['antigos', 'Mais antigos', 'refresh-cw']];
@@ -58,7 +58,8 @@ export async function feedView({ el, ctx, query, isCurrent }) {
 
   mount(el, html`<div class="container feed-wrap route-enter">
     <div class="page-head"><h1>${icon('newspaper', { size: 28 })} Feed</h1>
-      <p class="muted">Trabalhos e novidades dos profissionais de Manaus.</p></div>
+      <p class="muted">Trabalhos e novidades dos profissionais de Manaus.</p>
+      <a class="btn btn-outline btn-sm" href="#/videos" style="margin-top:8px">${icon('clapperboard', { size: 18 })} Ver vídeos curtos</a></div>
     <div data-status></div>
     ${state.user ? html`<div class="tabs feed-tabs" role="tablist">
       <a role="tab" href="${feedHref('all', sort)}" aria-selected="${String(mode === 'all')}">Todos</a>
@@ -117,9 +118,15 @@ function composer(worker) {
       <textarea class="input" id="post-body" name="body" rows="2" maxlength="1500" placeholder="Mostre um trabalho que você fez, uma promoção, um aviso…"></textarea>
     </div>
     <div class="composer-previews" data-previews></div>
+    <div class="composer-video" data-video-row hidden>
+      <label class="sr-only" for="post-video">Link do vídeo</label>
+      <input class="input" id="post-video" name="video" type="url" inputmode="url" autocomplete="off" maxlength="300" placeholder="Cole o link do vídeo (YouTube, Instagram, TikTok, Facebook)">
+      <small class="muted" data-video-hint>Vídeos curtos, de até 30 segundos. O vídeo precisa estar público.</small>
+    </div>
     <div class="row composer-bar">
       <label class="btn btn-ghost btn-sm">${icon('image-plus', { size: 20 })} Fotos (até 4)
         <input type="file" accept="image/*" multiple hidden data-files></label>
+      <button class="btn btn-ghost btn-sm" type="button" data-video-toggle aria-expanded="false">${icon('clapperboard', { size: 20 })} Vídeo</button>
       <button class="btn btn-primary btn-sm" type="submit">${icon('send', { size: 18 })} Publicar</button>
     </div>
   </form>`;
@@ -144,15 +151,27 @@ function bindComposer(el, ctx, worker, onPosted) {
     }
     e.target.value = ''; drawPrev();
   });
+  const vRow = $('[data-video-row]', form), vTog = $('[data-video-toggle]', form);
+  vTog.addEventListener('click', () => {
+    vRow.hidden = !vRow.hidden; vTog.setAttribute('aria-expanded', String(!vRow.hidden));
+    if (!vRow.hidden) form.video.focus(); else form.video.value = '';
+  });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = form.body.value.trim();
-    if (!body && !blobs.length) { toast('Escreva algo ou escolha uma foto.', 'info'); form.body.focus(); return; }
+    const rawLink = form.video.value.trim();
+    let video = null;
+    if (rawLink) {
+      video = parseVideoLink(rawLink);
+      if (!video) { toast(videoLinkHelp(rawLink), 'error'); form.video.focus(); return; }
+      if (blobs.length) { toast('Escolha foto ou vídeo — não os dois na mesma publicação.', 'info'); return; }
+    }
+    if (!body && !blobs.length && !video) { toast('Escreva algo, escolha uma foto ou cole um link de vídeo.', 'info'); form.body.focus(); return; }
     if (!(await ensureTerms(ctx))) return;
     await withBusy($('button[type=submit]', form), async () => {
       try {
-        await api.createPost({ ownerId: ctx.state.user.id, workerId: worker.id, body, blobs: blobs.map((b) => b.blob) });
-        form.reset(); blobs = []; drawPrev();
+        await api.createPost({ ownerId: ctx.state.user.id, workerId: worker.id, body, blobs: blobs.map((b) => b.blob), video });
+        form.reset(); blobs = []; drawPrev(); vRow.hidden = true; vTog.setAttribute('aria-expanded', 'false');
         toast('Publicado! Seus seguidores foram avisados.', 'success');
         onPosted();
       } catch (er) { toast(friendlyError(er), 'error'); }
