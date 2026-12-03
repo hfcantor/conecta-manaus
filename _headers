@@ -1,7 +1,7 @@
 # Netlify: cabeçalhos de segurança do site público (planalto-conecta.netlify.app)
 /*
   Strict-Transport-Security: max-age=63072000; includeSubDomains
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://nnrcjzriupfgckklckxa.supabase.co; font-src 'self'; connect-src 'self' https://nnrcjzriupfgckklckxa.supabase.co wss://nnrcjzriupfgckklckxa.supabase.co; worker-src 'self'; manifest-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://nnrcjzriupfgckklckxa.supabase.co; font-src 'self'; connect-src 'self' https://nnrcjzriupfgckklckxa.supabase.co wss://nnrcjzriupfgckklckxa.supabase.co https://challenges.cloudflare.com; worker-src 'self'; manifest-src 'self'; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin

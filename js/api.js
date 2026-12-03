@@ -77,14 +77,14 @@ export async function getSession() {
   const { data } = await sb.auth.getSession();
   return data?.session ?? null;
 }
-export async function signUp(email, password) {
-  const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
+export async function signUp(email, password, captchaToken) {
+  const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname, captchaToken } });
   if (error) throw error;
   // Se "Confirm email" estiver ligado no Supabase, não há sessão até o usuário confirmar.
   return { session: data.session, user: data.user, needsConfirmation: !data.session };
 }
-export async function signIn(email, password) {
-  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+export async function signIn(email, password, captchaToken) {
+  const { data, error } = await sb.auth.signInWithPassword({ email, password, options: { captchaToken } });
   if (error) throw error;
   return data.session;
 }
@@ -95,13 +95,13 @@ export async function verifySignupCode(email, token) {
   return data.session;
 }
 /** Envia um novo código de confirmação. */
-export async function resendSignupCode(email) {
-  const { error } = await sb.auth.resend({ type: 'signup', email });
+export async function resendSignupCode(email, captchaToken) {
+  const { error } = await sb.auth.resend({ type: 'signup', email, options: { captchaToken } });
   if (error) throw error;
 }
 export async function signOut() { await sb.auth.signOut(); }
-export async function sendPasswordReset(email) {
-  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+export async function sendPasswordReset(email, captchaToken) {
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname, captchaToken });
   if (error) throw error;
 }
 export async function updatePassword(password) {

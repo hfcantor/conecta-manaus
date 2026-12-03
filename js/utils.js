@@ -226,6 +226,7 @@ export function friendlyError(err) {
   const code = err?.code;
   if (/failed to fetch|networkerror|network request failed|load failed/i.test(msg)) return 'Sem conexão com a internet. Confira seu sinal e tente de novo.';
   if (/token has expired|otp_expired|invalid.*(otp|token)|otp.*invalid|code.*(invalid|expired)/i.test(msg) || code === 'otp_expired') return 'Código errado ou vencido. Confira os 6 números ou peça um código novo.';
+  if (/captcha/i.test(msg)) return 'Não foi possível confirmar que você é uma pessoa. Confira sua internet e tente de novo.';
   if (/invalid login credentials/i.test(msg)) return 'E-mail ou senha incorretos.';
   if (/user already registered|already been registered/i.test(msg)) return 'Este e-mail já tem cadastro. Toque em "Entrar".';
   if (/email not confirmed/i.test(msg)) return 'Confirme seu e-mail: abra a mensagem que enviamos e toque no link.';

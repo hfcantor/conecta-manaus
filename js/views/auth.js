@@ -1,6 +1,7 @@
 // Entrar, criar conta, recuperar e redefinir senha.
 import { html, icon, $, mount, toast, withBusy, openModal } from '../ui.js';
 import * as api from '../api.js';
+import { mountCaptcha } from '../captcha.js';
 import { validateEmail, validatePassword, friendlyError } from '../utils.js';
 
 function pwField(id, label, autocomplete) {
@@ -46,6 +47,7 @@ export function renderAuthCard(el, { mode = 'login', title, intro, allowSignup =
         ${current === 'signup' ? html`<label class="check-row" style="margin:4px 0 12px"><input type="checkbox" name="terms" data-terms>
           <span>Tenho 18 anos ou mais e aceito os <a href="termos.html" target="_blank" rel="noopener">Termos de Uso</a> e a <a href="privacidade.html" target="_blank" rel="noopener">Política de Privacidade</a>.</span></label>
           <span class="field-error" data-err="terms" hidden></span>` : ''}
+        <div class="captcha-box" data-captcha></div>
         <div class="field-error" data-err="form" hidden role="alert"></div>
         <button class="btn btn-primary btn-xl btn-block" type="submit">${current === 'login' ? 'ENTRAR' : 'CRIAR MINHA CONTA'}</button>
         ${current === 'login' ? html`<p class="center" style="margin-top:14px"><button class="btn btn-ghost btn-sm" type="button" data-forgot>Esqueci minha senha</button></p>` : ''}
@@ -65,6 +67,7 @@ export function renderAuthCard(el, { mode = 'login', title, intro, allowSignup =
     }));
     $('[data-forgot]', el)?.addEventListener('click', () => forgotPasswordDialog($('#email', el)?.value));
     const form = $('[data-form]', el);
+    const cap = mountCaptcha($('[data-captcha]', el));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const email = form.email.value.trim();
@@ -77,12 +80,13 @@ export function renderAuthCard(el, { mode = 'login', title, intro, allowSignup =
       if (current === 'signup') { try { localStorage.setItem('pc.termsPending', api.TERMS_VERSION); } catch { /* ok */ } }
       await withBusy($('button[type=submit]', form), async () => {
         try {
+          const ct = await cap.token();
           if (current === 'login') {
-            const session = await api.signIn(email, password);
+            const session = await api.signIn(email, password, ct);
             toast('Bem-vindo(a)!', 'success');
             onAuthed?.(session);
           } else {
-            const r = await api.signUp(email, password);
+            const r = await api.signUp(email, password, ct);
             if (r.needsConfirmation) {
               renderCodeCard(el, { email, onVerified: (session) => { toast('E-mail confirmado!', 'success'); onAuthed?.(session); }, onBack: () => { current = 'login'; draw(); } });
             } else {
@@ -92,12 +96,12 @@ export function renderAuthCard(el, { mode = 'login', title, intro, allowSignup =
           }
         } catch (err) {
           if (current === 'login' && /email not confirmed|email_not_confirmed/i.test(String(err?.message) + String(err?.code))) {
-            try { await api.resendSignupCode(email); } catch { /* o limite de envios pode bloquear; a pessoa ainda pode digitar o último código */ }
+            try { cap.reset(); await api.resendSignupCode(email, await cap.token()); } catch { /* o limite de envios pode bloquear; a pessoa ainda pode digitar o último código */ }
             renderCodeCard(el, { email, notice: 'Seu e-mail ainda não foi confirmado. Enviamos um código novo.', onVerified: (session) => { toast('E-mail confirmado!', 'success'); onAuthed?.(session); }, onBack: () => { current = 'login'; draw(); } });
             return;
           }
           setErr(el, 'form', friendlyError(err));
-        }
+        } finally { cap.reset(); }
       }, current === 'login' ? 'Entrando…' : 'Criando conta…');
     });
   };
@@ -116,10 +120,12 @@ export function renderCodeCard(el, { email, notice, onVerified, onBack }) {
         <span class="field-error" data-err="code" hidden role="alert"></span></div>
       <button class="btn btn-primary btn-xl btn-block" type="submit">CONFIRMAR</button>
     </form>
+    <div class="captcha-box" data-captcha></div>
     <div class="row" style="margin-top:12px;justify-content:center">
       <button class="btn btn-ghost btn-sm" type="button" data-resend disabled>Reenviar código</button>
       <button class="btn btn-ghost btn-sm" type="button" data-back>Voltar</button></div></div>`);
   const form = $('[data-code-form]', el), input = $('#code', el), resend = $('[data-resend]', el);
+  const cap = mountCaptcha($('[data-captcha]', el));
   input.focus();
   let left = 60, timer;
   const tick = () => {
@@ -143,8 +149,9 @@ export function renderCodeCard(el, { email, notice, onVerified, onBack }) {
   input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0, 6); setErr(el, 'code', null); if (input.value.length === 6) verify(); });
   resend.addEventListener('click', async () => {
     resend.disabled = true;
-    try { await api.resendSignupCode(email); toast('Código novo enviado!', 'success'); left = 60; tick(); input.value = ''; input.focus(); }
+    try { await api.resendSignupCode(email, await cap.token()); toast('Código novo enviado!', 'success'); left = 60; tick(); input.value = ''; input.focus(); }
     catch (err) { toast(friendlyError(err), 'error'); left = 15; tick(); }
+    finally { cap.reset(); }
   });
   $('[data-back]', el).addEventListener('click', () => { clearTimeout(timer); onBack?.(); });
 }
@@ -156,9 +163,11 @@ export function forgotPasswordDialog(prefill = '') {
       <div class="field"><label class="label" for="fp-email">Seu e-mail</label>
         <input class="input" id="fp-email" name="email" type="email" inputmode="email" autocapitalize="none" autocomplete="email">
         <span class="field-error" data-err="email" hidden></span></div>
+      <div class="captcha-box" data-captcha></div>
       <button class="btn btn-primary btn-block" type="submit">Enviar link</button>
     </form>`, { title: 'Esqueci minha senha' });
   const form = $('[data-f]', m.el);
+  const cap = mountCaptcha($('[data-captcha]', m.el));
   form.email.value = prefill ?? '';
   form.email.focus();
   form.addEventListener('submit', async (e) => {
@@ -169,12 +178,12 @@ export function forgotPasswordDialog(prefill = '') {
     if (err) return;
     await withBusy($('button[type=submit]', form), async () => {
       try {
-        await api.sendPasswordReset(email);
+        await api.sendPasswordReset(email, await cap.token());
         mount(m.el, html`<div class="success-hero"><div class="big-ico">${icon('mail', { size: 40 })}</div>
           <h2>Pronto!</h2><p class="muted">Se este e-mail tiver cadastro, você vai receber o link em instantes. Olhe também a caixa de spam.</p>
           <button class="btn btn-primary" type="button" data-close>Entendi</button></div>`);
         $('[data-close]', m.el).addEventListener('click', () => m.close());
-      } catch (er) { setErr(m.el, 'email', friendlyError(er)); }
+      } catch (er) { setErr(m.el, 'email', friendlyError(er)); cap.reset(); }
     }, 'Enviando…');
   });
 }

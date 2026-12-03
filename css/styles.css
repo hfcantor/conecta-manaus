@@ -894,3 +894,7 @@ textarea.input { min-height: 120px; resize: vertical; }
 .news-item { display:flex; flex-direction:column; gap:6px; }
 .news-item h3 { margin:0; }
 .news-item p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+
+/* CAPTCHA (Turnstile) */
+.captcha-box{display:flex;justify-content:center;min-height:0;margin:0 0 10px}
+.captcha-box:empty{margin:0}

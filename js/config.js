@@ -17,5 +17,7 @@ window.PLANALTO_CONFIG = {
   ADMIN_APP_URL: 'https://conecta-manaus-admin.netlify.app',
   // Chave PÚBLICA dos avisos no celular (Web Push / VAPID). A chave privada fica só no banco.
   VAPID_PUBLIC_KEY: 'BLzRAmbnZ0HBRc3F2ntrmsYNhaPbiEOF_X_DQqQmAMAU1BXsByP18bGc4IaxKGBMttm3N0d_lIETkS5N_tPcJoQ',
+  // CAPTCHA (Cloudflare Turnstile): cole aqui a Site Key PÚBLICA. Vazio = sem CAPTCHA.
+  TURNSTILE_SITE_KEY: '',
   WHATSAPP_MESSAGE: 'Olá, {nome}! Vi seu perfil no Conecta Manaus e gostaria de pedir um orçamento.',
 };
