@@ -1,7 +1,7 @@
 // Service worker do Conecta Manaus: abre rápido e mostra o app mesmo sem sinal.
 // Estratégia: rede primeiro (sempre pega a versão nova) com cópia salva para quando estiver offline.
 // Chamadas ao Supabase (dados, login, fotos) NUNCA são guardadas.
-const VERSION = 'pc-v9';
+const VERSION = 'pc-v10';
 const SHELL = [
   './', 'index.html', 'css/styles.css', 'js/app.js', 'js/config.js', 'js/vendor/supabase.js',
   'icons/logo-mark.svg', 'icons/icon-192.png', 'fonts/plus-jakarta-sans-latin-wght-normal.woff2', 'manifest.webmanifest',
@@ -21,7 +21,8 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;          // Supabase etc.: direto na rede
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/downloads/')) return;          // APK: direto da rede, sem guardar          // Supabase etc.: direto na rede
   event.respondWith(
     fetch(req).then((res) => {
       if (res.ok && res.type === 'basic') {
