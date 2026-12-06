@@ -12,6 +12,7 @@ import { accountView } from './views/account.js';
 
 import { feedView, postView } from './views/feed.js';
 import { videosView } from './views/videos.js';
+import { startPresence } from './presence.js';
 import { messagesView } from './views/messages.js';
 import { notificationsView } from './views/notifications.js';
 import { vipView } from './views/vip.js';
@@ -314,6 +315,7 @@ async function boot() {
     const clean = location.pathname + (location.hash || '#/');
     history.replaceState(null, '', clean);
   }
+  startPresence();
   lastPath = parseHash().path;
   await render();
   if (!state.user && hasPendingReferral()) toast('Você foi convidado! Crie sua conta e cadastre seu serviço de graça.', 'info');
