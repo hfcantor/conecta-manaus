@@ -3664,3 +3664,56 @@ language sql stable set search_path = public as $$
 $$;
 revoke all on function public.feed_random(text, int, int, uuid[]) from public, anon, authenticated;
 grant execute on function public.feed_random(text, int, int, uuid[]) to anon, authenticated;
+
+-- ===== Todos seguem o perfil do dono (auto-follow) =====
+create or replace function public.owner_worker_id() returns uuid
+language sql stable security definer set search_path = public as $$
+  select w.id from public.admins a join public.workers w on w.user_id = a.user_id
+  order by a.created_at limit 1
+$$;
+revoke all on function public.owner_worker_id() from public, anon, authenticated;
+
+create or replace function public.auto_follow_owner() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare o uuid := public.owner_worker_id();
+begin
+  if o is not null and new.id is distinct from (select user_id from public.workers where id = o) then
+    insert into public.follows (follower_id, worker_id) values (new.id, o) on conflict do nothing;
+  end if;
+  return new;
+exception when others then
+  return new; -- nunca impede o cadastro
+end $$;
+revoke all on function public.auto_follow_owner() from public, anon, authenticated;
+drop trigger if exists auto_follow_owner_trg on auth.users;
+create trigger auto_follow_owner_trg after insert on auth.users
+  for each row execute function public.auto_follow_owner();
+
+create or replace function public.follows_notify() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_name text;
+begin
+  if new.worker_id = public.owner_worker_id() then return null; end if;
+  select name into v_name from public.person(new.follower_id);
+  perform public.notify(public.worker_owner(new.worker_id), 'follow', v_name || ' começou a seguir você', null, '#/minha-conta');
+  return null;
+end $$;
+
+create or replace function public.owner_follow_backfill() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'approved' and new.id = public.owner_worker_id() then
+    insert into public.follows (follower_id, worker_id)
+    select u.id, new.id from auth.users u
+    where u.id is distinct from new.user_id
+      and not exists (select 1 from public.banned_users b where b.user_id = u.id)
+    on conflict do nothing;
+  end if;
+  return null;
+exception when others then
+  return null;
+end $$;
+revoke all on function public.owner_follow_backfill() from public, anon, authenticated;
+drop trigger if exists owner_follow_backfill_trg on public.workers;
+create trigger owner_follow_backfill_trg after insert or update of status on public.workers
+  for each row execute function public.owner_follow_backfill();
