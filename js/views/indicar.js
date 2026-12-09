@@ -1,4 +1,5 @@
 // Indique e ganhe: link próprio do usuário; a cada 5 indicados aprovados como profissional, 1 semana de VIP grátis.
+import { canShare, share } from '../native.js';
 import { html, icon, mount, $, toast, errorState } from '../ui.js';
 import * as api from '../api.js';
 import { renderAuthCard } from './auth.js';
@@ -75,7 +76,7 @@ export async function indicarView({ el, ctx, isCurrent }) {
         <button class="btn btn-outline" type="button" data-copy>${icon('copy', { size: 18 })} Copiar</button></div>
       <div class="row" style="margin-top:12px">
         <a class="btn btn-wa" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${icon('message-circle', { size: 20 })} Mandar no WhatsApp</a>
-        ${navigator.share ? html`<button class="btn btn-outline" type="button" data-share>${icon('share-2', { size: 20 })} Compartilhar</button>` : ''}
+        ${canShare() ? html`<button class="btn btn-outline" type="button" data-share>${icon('share-2', { size: 20 })} Compartilhar</button>` : ''}
       </div>
     </section>
 
@@ -110,7 +111,7 @@ export async function indicarView({ el, ctx, isCurrent }) {
     toast('Link copiado!', 'success');
   });
   $('[data-share]', el)?.addEventListener('click', async () => {
-    try { await navigator.share({ title: APP_NAME, text: msg }); } catch { /* cancelou */ }
+    try { await share({ title: APP_NAME, text: msg }); } catch { /* cancelou */ }
   });
 }
 

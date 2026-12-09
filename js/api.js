@@ -750,3 +750,40 @@ export async function myNewsFollow() { try { return !!check(await sb.rpc('my_new
 export async function setNewsFollow(follow) { return check(await sb.rpc('set_news_follow', { p_follow: !!follow })); }
 export async function adminPostNews({ title, body, link }) { return check(await sb.rpc('admin_post_news', { p_title: title, p_body: body, p_link: link || null })); }
 export async function adminDeleteNews(id) { check(await sb.rpc('admin_delete_news', { p_id: id })); }
+
+// ------------------------------------------------------------------
+// Favoritos (salvar profissionais)
+// ------------------------------------------------------------------
+export async function isFavorite(workerId) {
+  return !!check(await sb.from('favorites').select('worker_id').eq('worker_id', workerId).maybeSingle());
+}
+export async function myFavoriteIds() {
+  return (check(await sb.from('favorites').select('worker_id')) ?? []).map((r) => r.worker_id);
+}
+export async function setFavorite(workerId, on) {
+  if (on) {
+    const { error } = await sb.from('favorites').insert({ worker_id: workerId });
+    if (error && error.code !== '23505') throw error;
+  } else {
+    const { error } = await sb.from('favorites').delete().eq('worker_id', workerId);
+    if (error) throw error;
+  }
+}
+export async function listFavorites() {
+  const rows = check(await sb.from('favorites').select('worker_id, created_at').order('created_at', { ascending: false })) ?? [];
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.worker_id);
+  const ws = check(await sb.from('workers_public').select('*').in('id', ids)) ?? [];
+  const by = new Map(ws.map((w) => [w.id, w]));
+  return ids.map((id) => by.get(id)).filter(Boolean);
+}
+
+// ------------------------------------------------------------------
+// Aplicativo Android: aparelho que recebe avisos (FCM)
+// ------------------------------------------------------------------
+export async function saveDeviceToken(token) {
+  check(await sb.rpc('save_device_token', { p_token: token, p_platform: 'android' }));
+}
+export async function removeDeviceToken(token) {
+  check(await sb.rpc('remove_device_token', { p_token: token }));
+}

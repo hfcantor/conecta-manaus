@@ -3717,3 +3717,58 @@ revoke all on function public.owner_follow_backfill() from public, anon, authent
 drop trigger if exists owner_follow_backfill_trg on public.workers;
 create trigger owner_follow_backfill_trg after insert or update of status on public.workers
   for each row execute function public.owner_follow_backfill();
+
+-- ===== Favoritos =====
+create table if not exists public.favorites (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  worker_id uuid not null references public.workers(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, worker_id)
+);
+alter table public.favorites enable row level security;
+drop policy if exists favorites_select on public.favorites;
+drop policy if exists favorites_insert on public.favorites;
+drop policy if exists favorites_delete on public.favorites;
+create policy favorites_select on public.favorites for select to authenticated using (user_id = (select auth.uid()));
+create policy favorites_insert on public.favorites for insert to authenticated
+  with check (user_id = (select auth.uid()) and public.worker_is_public(worker_id)
+    and (select count(*) from public.favorites f where f.user_id = (select auth.uid())) < 200);
+create policy favorites_delete on public.favorites for delete to authenticated using (user_id = (select auth.uid()));
+revoke all on public.favorites from anon;
+grant select, insert, delete on public.favorites to authenticated;
+create index if not exists favorites_worker_idx on public.favorites (worker_id);
+
+-- ===== Aparelhos do app Android (FCM) =====
+create table if not exists public.device_tokens (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  token text not null unique check (char_length(token) between 20 and 4096),
+  platform text not null default 'android',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists device_tokens_user_idx on public.device_tokens (user_id);
+alter table public.device_tokens enable row level security;
+revoke all on public.device_tokens from anon, authenticated;
+create or replace function public.save_device_token(p_token text, p_platform text default 'android')
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Não autenticado.' using errcode = '42501'; end if;
+  insert into public.device_tokens (user_id, token, platform) values (auth.uid(), p_token, coalesce(p_platform, 'android'))
+  on conflict (token) do update set user_id = excluded.user_id, updated_at = now();
+  delete from public.device_tokens where user_id = auth.uid() and id not in (
+    select id from public.device_tokens where user_id = auth.uid() order by updated_at desc limit 10);
+end $$;
+revoke all on function public.save_device_token(text, text) from public, anon;
+grant execute on function public.save_device_token(text, text) to authenticated;
+create or replace function public.remove_device_token(p_token text)
+returns void language sql security definer set search_path = public as $$
+  delete from public.device_tokens where token = p_token and user_id = auth.uid();
+$$;
+revoke all on function public.remove_device_token(text) from public, anon;
+grant execute on function public.remove_device_token(text) to authenticated;
+create or replace function public.get_push_config() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(key, value), '{}'::jsonb) from private.settings
+  where key in ('push_secret', 'vapid_public', 'vapid_private', 'vapid_subject', 'backup_secret', 'fcm_service_account');
+$$;

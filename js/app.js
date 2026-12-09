@@ -12,7 +12,9 @@ import { accountView } from './views/account.js';
 
 import { feedView, postView } from './views/feed.js';
 import { videosView } from './views/videos.js';
+import { favoritosView } from './views/favoritos.js';
 import { startPresence } from './presence.js';
+import { initNative } from './native.js';
 import { messagesView } from './views/messages.js';
 import { notificationsView } from './views/notifications.js';
 import { vipView } from './views/vip.js';
@@ -47,6 +49,7 @@ const routes = [
   [/^\/admin(?:\/(.*))?$/, adminMovedView, 'account'],
   [/^\/feed\/?$/, feedView, 'feed'],
   [/^\/videos\/?$/, videosView, 'feed'],
+  [/^\/favoritos\/?$/, favoritosView, 'account'],
   [/^\/post\/([0-9a-f-]{36})\/?$/i, postView, 'feed'],
   [/^\/mensagens(?:\/([0-9a-f-]{36}))?\/?$/i, messagesView, 'messages'],
   [/^\/notificacoes\/?$/, notificationsView, 'account'],
@@ -316,6 +319,7 @@ async function boot() {
     history.replaceState(null, '', clean);
   }
   startPresence();
+  initNative();
   lastPath = parseHash().path;
   await render();
   if (!state.user && hasPendingReferral()) toast('Você foi convidado! Crie sua conta e cadastre seu serviço de graça.', 'info');

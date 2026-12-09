@@ -1,4 +1,5 @@
 // Feed (#/feed) e publicação individual (#/post/<id>)
+import { canCamera, takePhoto } from '../native.js';
 import { html, icon, avatar, mount, $, toast, withBusy, emptyState, errorState } from '../ui.js';
 import * as api from '../api.js';
 import { postCard, bindPosts, ensureTerms } from '../social.js';
@@ -126,6 +127,7 @@ function composer(worker) {
     <div class="row composer-bar">
       <label class="btn btn-ghost btn-sm">${icon('image-plus', { size: 20 })} Fotos (até 4)
         <input type="file" accept="image/*" multiple hidden data-files></label>
+      ${canCamera() ? html`<button class="btn btn-ghost btn-sm" type="button" data-camera>${icon('camera', { size: 20 })} Câmera</button>` : ''}
       <button class="btn btn-ghost btn-sm" type="button" data-video-toggle aria-expanded="false">${icon('clapperboard', { size: 20 })} Vídeo</button>
       <button class="btn btn-primary btn-sm" type="submit">${icon('send', { size: 18 })} Publicar</button>
     </div>
@@ -141,6 +143,12 @@ function bindComposer(el, ctx, worker, onPosted) {
   prev.addEventListener('click', (e) => {
     const b = e.target.closest('[data-rm]'); if (!b) return;
     blobs.splice(Number(b.dataset.rm), 1); drawPrev();
+  });
+  $('[data-camera]', form)?.addEventListener('click', async () => {
+    if (blobs.length >= 4) { toast('No máximo 4 fotos por publicação.', 'info'); return; }
+    const raw = await takePhoto(); if (!raw) return;
+    try { const blob = await compressImage(raw, { maxSize: 1400, quality: 0.8 }); blobs.push({ blob, url: URL.createObjectURL(blob) }); drawPrev(); }
+    catch (er) { toast(friendlyError(er), 'error'); }
   });
   $('[data-files]', form).addEventListener('change', async (e) => {
     for (const file of Array.from(e.target.files ?? [])) {

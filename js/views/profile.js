@@ -1,4 +1,5 @@
 // Perfil público do trabalhador
+import { canShare, share, publicBase } from '../native.js';
 import { html, icon, avatar, mount, $, openModal, toast, withBusy, errorState, emptyState } from '../ui.js';
 import * as api from '../api.js';
 import { badgeChips } from '../achievements.js';
@@ -73,6 +74,7 @@ export async function profileView({ el, ctx, params, query, isCurrent }) {
         </div>
         ${mine || preview ? '' : html`<div class="profile-social">
           <button class="btn btn-outline" type="button" data-follow aria-pressed="false">${icon('user-plus', { size: 20 })} Seguir</button>
+          <button class="btn btn-outline" type="button" data-fav aria-pressed="false" aria-label="Salvar nos favoritos">${icon('heart', { size: 20 })} Salvar</button>
           <button class="btn btn-navy" type="button" data-chat>${icon('message-square', { size: 20 })} Mensagem</button>
         </div>`}
         <div class="wa-inline" style="margin-top:6px">${waButton(w, { big: true })}</div>
@@ -120,11 +122,11 @@ export async function profileView({ el, ctx, params, query, isCurrent }) {
 
   // compartilhar
   $('[data-share]', el).addEventListener('click', async () => {
-    const base = (window.PLANALTO_CONFIG?.PUBLIC_SITE_URL || location.origin).replace(/\/$/, '');
+    const base = publicBase();
     const url = preview ? location.href : `${base}/p/${w.id}`;   // /p/<id> mostra foto e nome na prévia do WhatsApp
     const data = { title: `${w.full_name} — ${w.profession}`, text: `${w.full_name}, ${w.profession} no Conecta Manaus`, url };
     try {
-      if (navigator.share) await navigator.share(data);
+      if (canShare()) await share(data);
       else { await navigator.clipboard.writeText(url); toast('Link copiado!', 'success'); }
     } catch (e) { if (e?.name !== 'AbortError') { toast('Copie o endereço da página para compartilhar.', 'info'); } }
   });
@@ -156,6 +158,24 @@ export async function profileView({ el, ctx, params, query, isCurrent }) {
       } catch (er) { toast(friendlyError(er), 'error'); }
     });
     paintFollow(on);
+  });
+  // ----- favoritos -----
+  const favBtn = $('[data-fav]', el);
+  const paintFav = (on) => {
+    if (!favBtn) return;
+    favBtn.setAttribute('aria-pressed', String(on));
+    favBtn.classList.toggle('btn-primary', on); favBtn.classList.toggle('btn-outline', !on);
+    mount(favBtn, html`${icon('heart', { size: 20 })} ${on ? 'Salvo' : 'Salvar'}`);
+  };
+  if (favBtn && ctx.state.user) api.isFavorite(w.id).then(paintFav).catch(() => {});
+  favBtn?.addEventListener('click', async () => {
+    if (!requireLogin(ctx, `Entre para salvar ${firstName(w.full_name)} nos favoritos.`)) return;
+    const on = favBtn.getAttribute('aria-pressed') !== 'true';
+    await withBusy(favBtn, async () => {
+      try { await api.setFavorite(w.id, on); toast(on ? 'Salvo nos seus favoritos.' : 'Removido dos favoritos.', 'success'); }
+      catch (er) { toast(friendlyError(er), 'error'); return; }
+    });
+    paintFav(on);
   });
   $('[data-chat]', el)?.addEventListener('click', () => openChatWith(ctx, w));
   $('[data-goto-reviews]', el).addEventListener('click', (e) => { e.preventDefault(); $('#avaliacoes', el)?.scrollIntoView({ behavior: 'smooth' }); });

@@ -1,5 +1,6 @@
 // Peças da rede social reutilizadas em várias telas: estrelas, selo VIP,
 // cartão de publicação, comentários e "precisa entrar / precisa de nome".
+import { canShare, share, publicBase } from './native.js';
 import { html, icon, avatar, mount, $, $$, toast, withBusy, openModal, confirmDialog } from './ui.js';
 import * as api from './api.js';
 import { friendlyError, timeAgo, firstName, VIDEO_PROVIDERS, videoEmbedUrl, videoWatchUrl } from './utils.js';
@@ -182,9 +183,9 @@ export function bindPosts(root, ctx, posts, { onDeleted, openLightbox } = {}) {
       return;
     }
     if (e.target.closest('[data-share-post]')) {
-      const url = location.origin + location.pathname + '#/post/' + p.id;
+      const url = publicBase() + '/#/post/' + p.id;
       try {
-        if (navigator.share) await navigator.share({ title: p.worker_name, text: `${p.worker_name} no Conecta Manaus`, url });
+        if (canShare()) await share({ title: p.worker_name, text: `${p.worker_name} no Conecta Manaus`, url });
         else { await navigator.clipboard.writeText(url); toast('Link copiado!', 'success'); }
       } catch (er) { if (er?.name !== 'AbortError') toast('Não foi possível compartilhar.', 'info'); }
       return;

@@ -923,3 +923,9 @@ textarea.input { min-height: 120px; resize: vertical; }
 @keyframes onl-pulse { 70% { box-shadow: 0 0 0 8px rgba(52,208,112,0); } 100% { box-shadow: 0 0 0 0 rgba(52,208,112,0); } }
 @media (max-width: 420px) { .online-pill span { display: none; } .online-pill { padding: 5px 9px; } }
 @media (prefers-reduced-motion: reduce) { .online-pill i { animation: none; } }
+
+/* Aplicativo Android */
+.offline-bar { position: fixed; left: 12px; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 200; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 14px; background: #0a2342; color: #fff; font-weight: 600; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.offline-bar[hidden] { display: none; }
+.offline-bar button { border: 0; border-radius: 10px; padding: 8px 12px; background: #34d070; color: #0a2342; font-weight: 700; }
+.native-app .install-btn, .native-app #install-btn { display: none !important; }

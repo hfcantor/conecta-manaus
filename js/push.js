@@ -1,9 +1,11 @@
 // Avisos no celular (Web Push). A chave pública VAPID fica em js/config.js.
 import * as api from './api.js';
+import { isNative, nativePushState, nativeEnablePush, nativeDisablePush, nativeSyncPush } from './native.js';
 
 const KEY = () => window.PLANALTO_CONFIG?.VAPID_PUBLIC_KEY || '';
 
 export function pushSupported() {
+  if (isNative) return true;
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!KEY();
 }
 
@@ -15,6 +17,7 @@ async function registration() {
 
 /** 'on' | 'off' | 'denied' | 'unsupported' */
 export async function pushState() {
+  if (isNative) return nativePushState();
   if (!pushSupported()) return 'unsupported';
   if (Notification.permission === 'denied') return 'denied';
   try {
@@ -48,6 +51,7 @@ async function freshSubscription(reg) {
 }
 
 export async function enablePush() {
+  if (isNative) return nativeEnablePush();
   if (!pushSupported()) throw Object.assign(new Error('unsupported'), { userMessage: 'Este navegador não aceita avisos.' });
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') throw Object.assign(new Error('denied'), { userMessage: 'Você não permitiu os avisos.' });
@@ -57,6 +61,7 @@ export async function enablePush() {
 }
 
 export async function disablePush() {
+  if (isNative) return nativeDisablePush();
   const reg = await navigator.serviceWorker.getRegistration();
   const sub = await reg?.pushManager.getSubscription();
   if (sub) { await api.removePushSubscription(sub.endpoint); await sub.unsubscribe().catch(() => {}); }
@@ -64,6 +69,7 @@ export async function disablePush() {
 
 /** Ao entrar na conta: se o aparelho já tinha avisos ligados, liga para esta pessoa. */
 export async function syncPushOnLogin() {
+  if (isNative) return nativeSyncPush();
   try {
     if (!pushSupported() || Notification.permission !== 'granted') return;
     const reg = await navigator.serviceWorker.getRegistration();
