@@ -78,6 +78,15 @@ export function initNative() {
     if (h && h !== '#/' && h !== '#') history.back(); else App.exitApp();
   });
 
+  // links do site abrem dentro do app
+  App?.addListener('appUrlOpen', ({ url }) => {
+    try {
+      const u = new URL(url);
+      if (u.hash.startsWith('#/')) location.hash = u.hash;
+      else { const m = u.pathname.match(/^\/p\/([0-9a-f-]{36})/i); if (m) location.hash = '#/profissional/' + m[1]; }
+    } catch { /* ignora */ }
+  });
+
   // sem internet
   const bar = document.createElement('div');
   bar.className = 'offline-bar'; bar.hidden = true; bar.setAttribute('role', 'alert');

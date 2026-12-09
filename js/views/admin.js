@@ -689,7 +689,8 @@ async function tabBroadcast(body) {
   });
   f.when.addEventListener('change', () => {
     const later = f.when.value === 'later';
-    $('[data-when]', body).hidden = !later; $('[data-sendlabel]', body).textContent = later ? 'Agendar aviso' : 'Enviar aviso';
+    const wh = $('[data-when]', body); if (wh) wh.hidden = !later;
+    const sl = $('[data-sendlabel]', body); if (sl) sl.textContent = later ? 'Agendar aviso' : 'Enviar aviso';
     if (later && !f.at.value) { const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); f.at.value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
   });
   $('[data-atpl]', body).addEventListener('click', (e) => {
